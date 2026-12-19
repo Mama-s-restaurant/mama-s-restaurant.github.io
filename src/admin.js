@@ -1,0 +1,449 @@
+// Pagina admin: contenuti, impostazioni, utenti, statistiche
+import { html, render, nothing } from 'lit-html';
+import { sb } from './lib/api.js';
+import { setLang, ALLERGENS, LANGS } from './lib/i18n.js';
+import { ico, romeParts, addDays, fmtDay, money2, logoFor } from './lib/util.js';
+import { currentProfile, loginView, logout, shortUser } from './lib/auth.js';
+
+setLang('it');
+const $app = document.getElementById('app');
+const OTHER = ['de', 'nl', 'en', 'fr'];
+const LN = { it: 'Italiano', de: 'Tedesco', nl: 'Olandese', en: 'Inglese', fr: 'Francese' };
+const DAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+const st = {
+  me: undefined, tab: location.hash.replace('#', '') || 'menu',
+  venues: [], sections: [], items: [], specials: [], events: [], settings: null, profiles: [],
+  venue: 'rest', kind: 'menu', edit: null, toast: '', loginErr: '', busy: false, stats: null,
+  range: { from: addDays(romeParts().date, -6), to: romeParts().date },
+};
+async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
+function toast(m) { st.toast = m; draw(); clearTimeout(toast.h); toast.h = setTimeout(() => { st.toast = ''; draw(); }, 3500); }
+const V = id => st.venues.find(v => v.id === id);
+
+// ---------------------------------------------------------------- traduzioni automatiche
+async function translateOne(text, to) {
+  // 1) DeepL tramite funzione Supabase (se attivata)
+  try {
+    const { data, error } = await sb.functions.invoke('translate', { body: { texts: [text], target: to } });
+    if (!error && data?.texts?.[0]) return data.texts[0];
+  } catch (e) {}
+  // 2) MyMemory, gratuito senza account
+  const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=it|${to}&de=${encodeURIComponent(st.settings?.privacy?.email || '')}`);
+  const d = await r.json();
+  const out = d?.responseData?.translatedText;
+  if (!out || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) throw new Error('traduzione non disponibile');
+  return out;
+}
+export async function autoTranslate(obj, opts = {}) {
+  const it = (obj.it || '').trim();
+  if (!it) { OTHER.forEach(l => { obj[l] = ''; }); return obj; }
+  await Promise.all(OTHER.map(async l => {
+    if (opts.onlyEmpty && obj[l]) return;
+    try { obj[l] = await translateOne(it, l); } catch (e) { obj[l] = obj[l] || it; }
+  }));
+  return obj;
+}
+
+// campo multilingua: italiano visibile, traduzioni sotto (modificabili)
+function i18n(obj, key, label, opts = {}) {
+  const val = obj[key] = obj[key] || {};
+  const changedIt = e => { val.it = e.target.value; val._dirty = true; };
+  const tag = opts.multiline ? 'textarea' : 'input';
+  return html`<div class="i18n">
+    <label class="field"><span class="label">${label} (IT)</span>
+      ${tag === 'textarea' ? html`<textarea rows="2" .value=${val.it || ''} @input=${changedIt}></textarea>` : html`<input .value=${val.it || ''} @input=${changedIt}>`}</label>
+    <details class="tr"><summary>Traduzioni ${OTHER.every(l => val[l]) ? '✓' : '(da fare)'}</summary>
+      ${OTHER.map(l => html`<label class="field"><span class="label">${LN[l]}</span><input .value=${val[l] || ''} @input=${e => { val[l] = e.target.value; val['_m_' + l] = true; }}></label>`)}
+      <button type="button" class="sbtn mt8" @click=${async () => { st.busy = true; draw(); await autoTranslate(val); OTHER.forEach(l => delete val['_m_' + l]); st.busy = false; draw(); }}>${ico('refresh', 16)} Traduci di nuovo dall'italiano</button>
+    </details></div>`;
+}
+// prima di salvare: traduce i campi italiani modificati (senza toccare le correzioni a mano)
+async function finishI18n(row, keys) {
+  for (const k of keys) {
+    const v = row[k]; if (!v) continue;
+    if (v._dirty || OTHER.some(l => !v[l])) {
+      const manual = OTHER.filter(l => v['_m_' + l]);
+      const keep = Object.fromEntries(manual.map(l => [l, v[l]]));
+      await autoTranslate(v, { onlyEmpty: !v._dirty });
+      Object.assign(v, keep);
+    }
+    for (const x of Object.keys(v)) if (x.startsWith('_')) delete v[x];
+  }
+}
+
+// ---------------------------------------------------------------- dati
+async function loadAll() {
+  const [venues, sections, items, specials, events, settings] = await Promise.all([
+    q(sb.from('venues').select('*').order('sort')),
+    q(sb.from('menu_sections').select('*').order('sort')),
+    q(sb.from('menu_items').select('*').order('sort')),
+    q(sb.from('specials').select('*').order('sort')),
+    q(sb.from('events').select('*').order('day', { ascending: false })),
+    q(sb.from('settings').select('*').eq('id', 1).single()),
+  ]);
+  Object.assign(st, { venues, sections, items, specials, events, settings });
+}
+async function loadProfiles() { st.profiles = await q(sb.from('profiles').select('*').order('created_at')); }
+const clone = o => JSON.parse(JSON.stringify(o));
+
+async function save(table, row, i18nKeys = [], strip = []) {
+  st.busy = true; draw();
+  try {
+    await finishI18n(row, i18nKeys);
+    const data = { ...row };
+    ['id', 'updated_at', 'created_at', ...strip].forEach(k => delete data[k]);
+    if (row.id) await q(sb.from(table).update(data).eq('id', row.id));
+    else await q(sb.from(table).insert(data));
+    await loadAll(); st.edit = null; toast('Salvato ✓');
+  } catch (e) { toast('Errore: ' + (e.message || e)); }
+  st.busy = false; draw();
+}
+async function del(table, id, what) {
+  if (!confirm(`Eliminare ${what}?`)) return;
+  try { await q(sb.from(table).delete().eq('id', id)); await loadAll(); st.edit = null; toast('Eliminato'); } catch (e) { toast('Errore: ' + e.message); }
+  draw();
+}
+async function move(table, list, idx, dir) {
+  const j = idx + dir; if (j < 0 || j >= list.length) return;
+  const a = list[idx], b = list[j];
+  const sa = a.sort, sb2 = b.sort === a.sort ? a.sort + dir : b.sort;
+  try {
+    await q(sb.from(table).update({ sort: sb2 }).eq('id', a.id));
+    await q(sb.from(table).update({ sort: sa }).eq('id', b.id));
+    await loadAll();
+  } catch (e) { toast('Errore: ' + e.message); }
+  draw();
+}
+// foto: ridotte nel browser a max 1600 px, poi caricate su Supabase Storage
+async function upload(file, folder) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const { error } = await sb.storage.from('media').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+  if (error) throw error;
+  return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+}
+function photoInput(onUrl, folder, label = 'Carica foto') {
+  return html`<label class="sbtn" style="cursor:pointer">${ico('image', 16)} ${label}<input type="file" accept="image/*" hidden @change=${async e => {
+    const f = e.target.files[0]; if (!f) return; st.busy = true; draw();
+    try { onUrl(await upload(f, folder)); toast('Foto caricata: ricordati di salvare'); } catch (err) { toast('Errore foto: ' + err.message); }
+    st.busy = false; draw(); }}></label>`;
+}
+
+// ---------------------------------------------------------------- MENU / VINI / CORSIE
+function venueTabs(filter = () => true) {
+  return html`<div class="chips" style="padding:0;margin:0 0 14px">${st.venues.filter(filter).map(v => html`<button class="chip ${st.venue === v.id ? 'on' : ''}" @click=${() => { st.venue = v.id; st.edit = null; draw(); }}><span class="dot" style="background:${v.color};margin-right:6px"></span>${v.name}</button>`)}</div>`;
+}
+function menuTab() {
+  const kinds = [['menu', 'Menu'], ['wine', 'Carta dei vini'], ['aisle', 'Corsie Market']];
+  const secs = st.sections.filter(s => s.venue === st.venue && s.kind === st.kind);
+  return html`<h1 class="ah">Menu e carte</h1>
+    ${venueTabs()}
+    <div class="seg" style="max-width:520px">${kinds.map(([k, l]) => html`<button class=${st.kind === k ? 'on' : ''} @click=${() => { st.kind = k; st.edit = null; draw(); }}>${l}</button>`)}</div>
+    <div class="small mt8">Scrivi in italiano: le traduzioni si fanno da sole quando salvi. Puoi correggerle in "Traduzioni". Il numero tra parentesi sono gli allergeni.</div>
+    ${secs.map((s, si) => html`<div class="asec">
+      <div class="asec-h"><b>${s.name.it}</b>${s.visible ? nothing : html`<span class="tag noshow">nascosta</span>`}
+        <span style="flex:1"></span>
+        <button class="iconbtn sm" title="Su" @click=${() => move('menu_sections', secs, si, -1)}>${ico('up', 16)}</button>
+        <button class="iconbtn sm" title="Giù" @click=${() => move('menu_sections', secs, si, 1)}>${ico('down', 16)}</button>
+        <button class="sbtn" @click=${() => { st.edit = { t: 'section', row: clone(s) }; draw(); }}>${ico('edit', 16)} Sezione</button></div>
+      ${st.items.filter(i => i.section_id === s.id).map((it, ii, arr) => html`<div class="arow ${it.visible ? '' : 'hid'}">
+        <div class="tx" @click=${() => { st.edit = { t: 'item', row: clone(it) }; draw(); }}><b>${it.name.it}${it.frozen ? '*' : ''}</b>
+          ${it.allergens?.length ? html`<span class="small"> (${it.allergens.join(', ')})</span>` : nothing}
+          <div class="small">${it.description?.it || ''}</div>
+          <div class="flags">${it.takeaway ? html`<span class="tag confirmed">asporto</span>` : nothing}${it.available ? nothing : html`<span class="tag pending">esaurito</span>`}${it.visible ? nothing : html`<span class="tag noshow">nascosto</span>`}${OTHER.every(l => it.name[l]) ? nothing : html`<span class="tag noshow">da tradurre</span>`}</div></div>
+        <div class="pr">${it.price != null ? money2(it.price) : ''}${it.price_glass ? html`<div class="small">calice ${money2(it.price_glass)}</div>` : nothing}</div>
+        <div class="ud"><button class="iconbtn sm" @click=${() => move('menu_items', arr, ii, -1)}>${ico('up', 14)}</button><button class="iconbtn sm" @click=${() => move('menu_items', arr, ii, 1)}>${ico('down', 14)}</button></div>
+      </div>`)}
+      <button class="sbtn mt8" @click=${() => { st.edit = { t: 'item', row: { section_id: s.id, name: {}, description: {}, price: null, price_glass: null, allergens: [], frozen: false, vegetarian: false, takeaway: st.venue === st.settings?.takeaway_venue && st.kind === 'menu', available: true, visible: true, sort: (st.items.filter(i => i.section_id === s.id).pop()?.sort ?? -1) + 1 } }; draw(); }}>${ico('plus', 16)} Aggiungi ${st.kind === 'wine' ? 'vino' : st.kind === 'aisle' ? 'corsia' : 'piatto'}</button>
+    </div>`)}
+    <button class="btn btn-line mt16" style="max-width:320px" @click=${() => { st.edit = { t: 'section', row: { venue: st.venue, kind: st.kind, name: {}, note: {}, visible: true, sort: (secs.pop()?.sort ?? 0) + 1 } }; draw(); }}>${ico('plus')} Nuova sezione</button>`;
+}
+function itemForm(row) {
+  const kind = st.sections.find(s => s.id === row.section_id)?.kind;
+  const num = k => e => { row[k] = e.target.value === '' ? null : Number(String(e.target.value).replace(',', '.')); };
+  const chk = k => e => { row[k] = e.target.checked; };
+  return html`<h2>${row.id ? 'Modifica' : 'Nuovo'} ${kind === 'wine' ? 'vino' : kind === 'aisle' ? 'corsia' : 'piatto'}</h2>
+    <form class="mform" @submit=${e => { e.preventDefault(); save('menu_items', row, ['name', 'description']); }}>
+      ${i18n(row, 'name', kind === 'wine' ? 'Nome del vino' : 'Nome')}
+      ${i18n(row, 'description', kind === 'wine' ? 'Zona · vitigno' : 'Descrizione', { multiline: kind !== 'wine' })}
+      <label class="field"><span class="label">Sezione</span><select @change=${e => { row.section_id = Number(e.target.value); }}>
+        ${st.sections.filter(s => s.venue === st.sections.find(x => x.id === row.section_id)?.venue && s.kind === kind).map(s => html`<option value=${s.id} ?selected=${s.id === row.section_id}>${s.name.it}</option>`)}</select></label>
+      ${kind !== 'aisle' ? html`<div class="two"><label class="field"><span class="label">${kind === 'wine' ? 'Prezzo bottiglia €' : 'Prezzo €'}</span><input inputmode="decimal" .value=${row.price ?? ''} @input=${num('price')}></label>
+        ${kind === 'wine' ? html`<label class="field"><span class="label">Calice € (vuoto se non al calice)</span><input inputmode="decimal" .value=${row.price_glass ?? ''} @input=${num('price_glass')}></label>` : html`<span></span>`}</div>
+      <div class="label mt8">Allergeni</div>
+      <div class="allgrid">${ALLERGENS.slice(1).map((a, i) => html`<label class="ck"><input type="checkbox" .checked=${row.allergens.includes(i + 1)} @change=${e => { row.allergens = e.target.checked ? [...row.allergens, i + 1].sort((x, y) => x - y) : row.allergens.filter(x => x !== i + 1); }}><span class="al">${i + 1}</span>${a[0]}</label>`)}</div>
+      <div class="flagsform">
+        ${kind === 'menu' ? html`<label class="ck"><input type="checkbox" .checked=${row.frozen} @change=${chk('frozen')}>Surgelato / abbattuto (*)</label>
+        <label class="ck"><input type="checkbox" .checked=${row.takeaway} @change=${chk('takeaway')}>Ordinabile da asporto</label>` : nothing}
+        <label class="ck"><input type="checkbox" .checked=${row.available} @change=${chk('available')}>Disponibile (togli = esaurito)</label>
+        <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${chk('visible')}>Visibile nel portale</label></div>` : html`
+      <div class="photo" style=${row.photo ? `background-image:url(${row.photo})` : ''}></div>
+      <div>${photoInput(u => { row.photo = u; }, 'aisles')} ${row.photo ? html`<button type="button" class="sbtn" @click=${() => { row.photo = null; draw(); }}>Togli foto</button>` : nothing}</div>
+      <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${chk('visible')}>Visibile nel portale</label>`}
+      ${formButtons(row, () => del('menu_items', row.id, 'questa voce'))}
+    </form>`;
+}
+function sectionForm(row) {
+  return html`<h2>${row.id ? 'Modifica sezione' : 'Nuova sezione'}</h2>
+    <form class="mform" @submit=${e => { e.preventDefault(); save('menu_sections', row, ['name', 'note']); }}>
+      ${i18n(row, 'name', 'Nome sezione')}
+      ${i18n(row, 'note', 'Nota sotto la sezione (facoltativa)')}
+      <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${e => { row.visible = e.target.checked; }}>Visibile</label>
+      ${formButtons(row, () => del('menu_sections', row.id, 'la sezione e tutte le sue voci'))}
+    </form>`;
+}
+function formButtons(row, onDel) {
+  return html`<div class="actions"><button type="button" class="btn btn-line" @click=${() => { st.edit = null; draw(); }}>Annulla</button>
+    ${row.id && onDel ? html`<button type="button" class="btn btn-line" style="max-width:120px" @click=${onDel}>${ico('trash')}</button>` : nothing}
+    <button class="btn btn-k" ?disabled=${st.busy}>${st.busy ? 'Salvo e traduco…' : 'Salva'}</button></div>`;
+}
+
+// ---------------------------------------------------------------- SPECIALS
+function specialsTab() {
+  const list = st.specials.filter(s => s.venue === st.venue);
+  const today = romeParts().date;
+  return html`<h1 class="ah">Specials della lavagna</h1>${venueTabs(v => v.features?.menu)}
+    <div class="small">Le date sono facoltative: se le metti, lo special compare solo in quei giorni (per esempio il weekend).</div>
+    <div class="asec">${list.map((s, i) => html`<div class="arow ${s.visible ? '' : 'hid'}"><div class="tx" @click=${() => { st.edit = { t: 'special', row: clone(s) }; draw(); }}>
+      <b>${s.name.it}</b><div class="small">${s.valid_from || s.valid_to ? `${s.valid_from ? fmtDay(s.valid_from, { day: 'numeric', month: 'short' }) : '…'} – ${s.valid_to ? fmtDay(s.valid_to, { day: 'numeric', month: 'short' }) : '…'}` : 'sempre'}${s.valid_to && s.valid_to < today ? ' · scaduto' : ''}</div></div>
+      <div class="pr">${s.price_text ? (/^\d/.test(s.price_text) ? '€ ' + s.price_text : s.price_text) : ''}</div>
+      <div class="ud"><button class="iconbtn sm" @click=${() => move('specials', list, i, -1)}>${ico('up', 14)}</button><button class="iconbtn sm" @click=${() => move('specials', list, i, 1)}>${ico('down', 14)}</button></div></div>`)}
+      <button class="sbtn mt8" @click=${() => { st.edit = { t: 'special', row: { venue: st.venue, name: {}, price_text: '', valid_from: null, valid_to: null, visible: true, sort: (list.at(-1)?.sort ?? -1) + 1 } }; draw(); }}>${ico('plus', 16)} Aggiungi special</button></div>`;
+}
+function specialForm(row) {
+  const d = k => e => { row[k] = e.target.value || null; };
+  return html`<h2>Special</h2><form class="mform" @submit=${e => { e.preventDefault(); save('specials', row, ['name']); }}>
+    ${i18n(row, 'name', 'Piatto')}
+    <label class="field"><span class="label">Prezzo (es. 16 oppure "7 al calice")</span><input .value=${row.price_text || ''} @input=${e => { row.price_text = e.target.value; }}></label>
+    <div class="two"><label class="field"><span class="label">Dal (facoltativo)</span><input type="date" .value=${row.valid_from || ''} @change=${d('valid_from')}></label>
+      <label class="field"><span class="label">Al (facoltativo)</span><input type="date" .value=${row.valid_to || ''} @change=${d('valid_to')}></label></div>
+    <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${e => { row.visible = e.target.checked; }}>Visibile</label>
+    ${formButtons(row, () => del('specials', row.id, 'lo special'))}</form>`;
+}
+
+// ---------------------------------------------------------------- EVENTI
+function eventsTab() {
+  const today = romeParts().date;
+  const up = st.events.filter(e => e.day >= today).sort((a, b) => a.day.localeCompare(b.day));
+  const past = st.events.filter(e => e.day < today);
+  const row = e => html`<div class="arow ${e.visible ? '' : 'hid'}" @click=${() => { st.edit = { t: 'event', row: clone(e) }; draw(); }}>
+    <div class="dt"><b>${Number(e.day.slice(8))}</b><span>${fmtDay(e.day, { month: 'short' })}</span></div>
+    <div class="tx"><b>${e.title.it}</b><div class="small"><span class="dot" style="background:${V(e.venue)?.color}"></span> ${V(e.venue)?.name} · ${fmtDay(e.day, { weekday: 'long' })}${e.time ? ' · ' + e.time : ''}</div><div class="small">${e.note?.it || ''}</div></div></div>`;
+  return html`<h1 class="ah">Eventi</h1>
+    <button class="btn btn-k" style="max-width:280px" @click=${() => { st.edit = { t: 'event', row: { venue: 'rest', day: today, time: '19:00', title: {}, note: {}, bookable: false, visible: true } }; draw(); }}>${ico('plus')} Nuovo evento</button>
+    <div class="asec mt16"><div class="label">In programma</div>${up.length ? up.map(row) : html`<div class="small">Nessun evento futuro</div>`}</div>
+    ${past.length ? html`<details class="asec"><summary class="label">Passati (${past.length})</summary>${past.map(row)}</details>` : nothing}`;
+}
+function eventForm(row) {
+  return html`<h2>Evento</h2><form class="mform" @submit=${e => { e.preventDefault(); save('events', row, ['title', 'note']); }}>
+    <label class="field"><span class="label">Locale</span><select @change=${e => { row.venue = e.target.value; }}>${st.venues.map(v => html`<option value=${v.id} ?selected=${v.id === row.venue}>${v.name}</option>`)}</select></label>
+    <div class="two"><label class="field"><span class="label">Giorno</span><input type="date" required .value=${row.day} @change=${e => { row.day = e.target.value; }}></label>
+      <label class="field"><span class="label">Ora</span><input type="time" .value=${row.time || ''} @change=${e => { row.time = e.target.value || null; }}></label></div>
+    ${i18n(row, 'title', 'Titolo')}
+    ${i18n(row, 'note', 'Dettagli (prezzo, su prenotazione…)')}
+    <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${e => { row.visible = e.target.checked; }}>Visibile</label>
+    ${formButtons(row, () => del('events', row.id, "l'evento"))}</form>`;
+}
+
+// ---------------------------------------------------------------- LOCALI
+function hoursToText(r) { return (r || []).map(([a, b]) => `${a}-${b}`).join(', '); }
+function textToHours(s) {
+  s = (s || '').trim(); if (!s || /chius/i.test(s)) return [];
+  return s.split(/[,;]/).map(p => p.trim().replace(/\./g, ':').split(/\s*[-–]\s*/)).map(([a, b]) => [norm(a), norm(b)]).filter(([a, b]) => a && b);
+}
+function norm(t) { const m = /^(\d{1,2})(?::(\d{2}))?$/.exec((t || '').trim()); return m ? `${m[1].padStart(2, '0')}:${m[2] || '00'}` : null; }
+function venuesTab() {
+  const v = st.edit?.t === 'venue' ? st.edit.row : null;
+  if (!v) { st.edit = { t: 'venue', row: clone(V(st.venue)) }; return venuesTab(); }
+  const f = v.features = v.features || {};
+  return html`<h1 class="ah">Locali</h1>
+    <div class="chips" style="padding:0;margin:0 0 14px">${st.venues.map(x => html`<button class="chip ${x.id === v.id ? 'on' : ''}" @click=${() => { st.venue = x.id; st.edit = { t: 'venue', row: clone(x) }; draw(); }}><span class="dot" style="background:${x.color};margin-right:6px"></span>${x.name}</button>`)}</div>
+    <form class="mform panel" @submit=${e => { e.preventDefault(); save('venues', v, ['tagline', 'description', 'short', 'hours_note', 'place_note']).then(() => { st.edit = { t: 'venue', row: clone(V(v.id)) }; draw(); }); }}>
+      <div class="vprev" style="background:${v.color};color:${v.fg}"><img src=${logoFor(v.id, v.fg)} alt=""></div>
+      ${i18n(v, 'tagline', 'Frase scritta a mano')}
+      ${i18n(v, 'short', 'Testo breve (riquadro in home)', { multiline: true })}
+      ${i18n(v, 'description', 'Descrizione (pagina del locale)', { multiline: true })}
+      <div class="two"><label class="field"><span class="label">Apertura stagione</span><input type="date" .value=${v.season_from || ''} @change=${e => { v.season_from = e.target.value || null; }}></label>
+        <label class="field"><span class="label">Chiusura stagione</span><input type="date" .value=${v.season_to || ''} @change=${e => { v.season_to = e.target.value || null; }}></label></div>
+      <div class="label mt8">Orari della settimana <span class="small">(es. 12-14:30, 18:30-22:30 · vuoto = chiuso)</span></div>
+      <div class="hoursgrid">${DAYS.map((d, i) => html`<label class="field"><span class="label">${d}</span><input .value=${hoursToText(v.hours?.[String(i + 1)])} @change=${e => { v.hours = { ...(v.hours || {}), [String(i + 1)]: textToHours(e.target.value) }; draw(); }}></label>`)}</div>
+      <button type="button" class="sbtn" @click=${() => { const l = v.hours?.['1'] || []; v.hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [String(d), l])); draw(); }}>Copia il lunedì su tutti i giorni</button>
+      ${i18n(v, 'hours_note', 'Nota sotto gli orari (facoltativa)')}
+      ${i18n(v, 'place_note', 'Dove si trova nel campeggio')}
+      <label class="field" style="max-width:220px"><span class="label">Minuti a piedi dalla reception</span><input type="number" min="0" .value=${v.walk_minutes ?? ''} @input=${e => { v.walk_minutes = e.target.value ? Number(e.target.value) : null; }}></label>
+      <div class="label mt8">Foto</div>
+      <div class="small">La prima foto della galleria è quella del riquadro in home. La foto grande è quella in alto nella pagina del locale.</div>
+      <div class="photos"><div class="ph big" style="background-image:url(${v.hero_photo})"><span>grande</span></div>
+        ${(v.photos || []).map((p, i) => html`<div class="ph" style="background-image:url(${p})"><button type="button" title="Togli" @click=${() => { v.photos.splice(i, 1); draw(); }}>${ico('close', 14)}</button>
+          ${i ? html`<button type="button" class="l" title="Prima" @click=${() => { v.photos.unshift(v.photos.splice(i, 1)[0]); draw(); }}>${ico('up', 14)}</button>` : nothing}</div>`)}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${photoInput(u => { v.hero_photo = u; }, v.id, 'Cambia foto grande')}${photoInput(u => { v.photos = [...(v.photos || []), u]; }, v.id, 'Aggiungi alla galleria')}</div>
+      <div class="label mt8">Cosa mostra la pagina</div>
+      <div class="flagsform">${[['menu', 'Menu'], ['wine', 'Carta dei vini'], ['booking', 'Prenotazione tavoli'], ['takeaway', 'Asporto'], ['aisles', 'Corsie (Market)']].map(([k, l]) => html`<label class="ck"><input type="checkbox" .checked=${!!f[k]} @change=${e => { f[k] = e.target.checked; }}>${l}</label>`)}</div>
+      <div class="actions"><button class="btn btn-k" ?disabled=${st.busy}>${st.busy ? 'Salvo e traduco…' : 'Salva il locale'}</button></div>
+    </form>`;
+}
+
+// ---------------------------------------------------------------- PRENOTAZIONI (impostazioni)
+function bookingTab() {
+  const vs = st.venues.filter(v => v.features?.booking);
+  if (!vs.find(v => v.id === st.venue)) st.venue = vs[0]?.id;
+  const v = st.edit?.t === 'booking' && st.edit.row.id === st.venue ? st.edit.row : (st.edit = { t: 'booking', row: clone(V(st.venue)) }).row;
+  const b = v.booking = v.booking || {};
+  b.services = b.services || [];
+  const num = k => e => { b[k] = Number(e.target.value); };
+  // "18:00+18:30=60, 19:30+20:00=60": orari uniti da + sono un turno con coperti in comune
+  const slotText = s => { const g = []; (s.slots || []).forEach(x => { const k = x.g || x.t; const e = g.find(y => y.k === k); e ? e.t.push(x.t) : g.push({ k, t: [x.t], cap: x.cap }); }); return g.map(y => `${y.t.join('+')}=${y.cap}`).join(', '); };
+  const parseSlots = txt => txt.split(/[,;\n]/).map(p => p.trim()).filter(Boolean).flatMap(p => { const [ts, c] = p.split(/\s*=\s*/); const times = ts.split(/\s*[+\/]\s*/).map(norm).filter(Boolean); return times.map(t => ({ t, g: times[0], cap: Number(c) || 0 })); });
+  const turnTotal = s => { const seen = {}; (s.slots || []).forEach(x => { seen[x.g || x.t] = x.cap; }); return Object.values(seen).reduce((a, b) => a + b, 0); };
+  return html`<h1 class="ah">Prenotazioni tavoli</h1>
+    <div class="chips" style="padding:0;margin:0 0 14px">${vs.map(x => html`<button class="chip ${x.id === v.id ? 'on' : ''}" @click=${() => { st.venue = x.id; st.edit = null; draw(); }}>${x.name}</button>`)}</div>
+    <form class="mform panel" @submit=${e => { e.preventDefault(); save('venues', v, []).then(() => { st.edit = null; draw(); }); }}>
+      <label class="ck big"><input type="checkbox" .checked=${!!b.enabled} @change=${e => { b.enabled = e.target.checked; draw(); }}>Prenotazioni online attive</label>
+      <div class="label mt8">Turni e coperti</div>
+      <div class="small">Per ogni servizio scrivi i turni con i coperti. Gli orari d'arrivo dello stesso turno vanno uniti con +, es. <b>18:00+18:30=60, 19:30+20:00=60</b>: due turni da 60, l'ospite sceglie l'orario d'arrivo. Per fasce separate: <b>19:00=20, 19:30=20</b>.</div>
+      ${b.services.map((s, i) => html`<div class="svc">
+        <div style="display:flex;align-items:center;gap:10px"><b>${s.id === 'lunch' ? 'Pranzo' : 'Cena'}</b><span style="flex:1"></span><button type="button" class="sbtn" @click=${() => { b.services.splice(i, 1); draw(); }}>${ico('trash', 14)} Togli</button></div>
+        <div class="daysck">${DAYS.map((d, k) => html`<label class="ck"><input type="checkbox" .checked=${(s.days || []).includes(k + 1)} @change=${e => { s.days = e.target.checked ? [...(s.days || []), k + 1].sort() : s.days.filter(x => x !== k + 1); }}>${d}</label>`)}</div>
+        <label class="field"><span class="label">Turni = coperti</span><input .value=${slotText(s)} @change=${e => { s.slots = parseSlots(e.target.value); draw(); }}></label>
+        <div class="small">Totale: ${turnTotal(s)} coperti per servizio</div></div>`)}
+      <div style="display:flex;gap:8px">${['lunch', 'dinner'].filter(k => !b.services.find(s => s.id === k)).map(k => html`<button type="button" class="sbtn" @click=${() => { b.services.push({ id: k, days: [1, 2, 3, 4, 5, 6, 7], slots: k === 'lunch' ? [{ t: '12:30', g: '12:30', cap: 30 }] : [{ t: '19:00', g: '19:00', cap: 50 }, { t: '21:00', g: '21:00', cap: 50 }] }); b.services.sort((a) => a.id === 'lunch' ? -1 : 1); draw(); }}>${ico('plus', 14)} ${k === 'lunch' ? 'Pranzo' : 'Cena'}</button>`)}</div>
+      <div class="label mt8">Conferma</div>
+      <label class="field" style="max-width:420px"><span class="label">Conferma automatica fino a quante persone? (0 = le confermano sempre i camerieri)</span><input type="number" min="0" max="40" .value=${b.auto_confirm_max ?? 0} @input=${num('auto_confirm_max')}></label>
+      <div class="small">Oltre questo numero la richiesta arriva sul tablet "da confermare" e l'ospite vede "in attesa".</div>
+      <div class="two"><label class="field"><span class="label">Massimo persone per prenotazione</span><input type="number" min="1" max="40" .value=${b.max_people ?? 10} @input=${num('max_people')}></label>
+        <label class="field"><span class="label">Prenotabile fino a quanti giorni prima</span><input type="number" min="1" max="120" .value=${b.days_ahead ?? 30} @input=${num('days_ahead')}></label></div>
+      <label class="field" style="max-width:420px"><span class="label">Preavviso minimo (minuti)</span><input type="number" min="0" .value=${b.min_notice_min ?? 60} @input=${num('min_notice_min')}></label>
+      <label class="field"><span class="label">Giorni chiusi (date separate da virgola, es. 2027-08-15)</span><input .value=${(b.closed_dates || []).join(', ')} @change=${e => { b.closed_dates = e.target.value.split(/[,\s]+/).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)); }}></label>
+      <div class="actions"><button class="btn btn-k" ?disabled=${st.busy}>Salva</button></div>
+    </form>`;
+}
+
+// ---------------------------------------------------------------- ASPORTO e GENERALI
+function settingsTab() {
+  const s = st.edit?.t === 'settings' ? st.edit.row : (st.edit = { t: 'settings', row: clone(st.settings) }).row;
+  s.privacy = s.privacy || {};
+  const p = k => e => { s.privacy[k] = e.target.value; };
+  return html`<h1 class="ah">Asporto e impostazioni</h1>
+    <form class="mform panel" @submit=${e => { e.preventDefault(); save('settings', s, ['takeaway_note']).then(() => { st.edit = null; draw(); }); }}>
+      <div class="label">Asporto</div>
+      <label class="ck big"><input type="checkbox" .checked=${s.takeaway_open} @change=${e => { s.takeaway_open = e.target.checked; }}>Asporto attivo (si può mettere in pausa anche dal tablet)</label>
+      <div class="two"><label class="field"><span class="label">Locale che riceve gli ordini</span><select @change=${e => { s.takeaway_venue = e.target.value; }}>${st.venues.map(v => html`<option value=${v.id} ?selected=${v.id === s.takeaway_venue}>${v.name}</option>`)}</select></label>
+        <label class="field"><span class="label">Tempo d'attesa mostrato (minuti)</span><input type="number" min="5" max="120" .value=${s.takeaway_wait} @input=${e => { s.takeaway_wait = Number(e.target.value); }}></label></div>
+      <label class="field" style="max-width:420px"><span class="label">Ordini aperti al massimo per piazzola</span><input type="number" min="1" max="10" .value=${s.max_open_orders_per_pitch} @input=${e => { s.max_open_orders_per_pitch = Number(e.target.value); }}></label>
+      ${i18n(s, 'takeaway_note', 'Frase sotto il tempo d\'attesa')}
+      <div class="small">Gli ordini si accettano solo negli orari di apertura del locale che li riceve.</div>
+      <div class="label mt16">Dati per l'informativa privacy</div>
+      <label class="field"><span class="label">Ragione sociale (titolare)</span><input .value=${s.privacy.owner || ''} @input=${p('owner')}></label>
+      <div class="two"><label class="field"><span class="label">Indirizzo sede</span><input .value=${s.privacy.address || ''} @input=${p('address')}></label>
+        <label class="field"><span class="label">P. IVA</span><input .value=${s.privacy.vat || ''} @input=${p('vat')}></label></div>
+      <label class="field"><span class="label">Email per la privacy</span><input type="email" .value=${s.privacy.email || ''} @input=${p('email')}></label>
+      <div class="label mt16">Mappa del campeggio</div>
+      <div class="small">Se carichi una piantina vera, sostituisce il disegno nella pagina Mappa.</div>
+      ${s.map_image ? html`<img src=${s.map_image} style="max-width:320px;border-radius:14px" alt="">` : nothing}
+      <div style="display:flex;gap:8px">${photoInput(u => { s.map_image = u; }, 'map', 'Carica piantina')}${s.map_image ? html`<button type="button" class="sbtn" @click=${() => { s.map_image = null; draw(); }}>Usa il disegno</button>` : nothing}</div>
+      <div class="actions"><button class="btn btn-k" ?disabled=${st.busy}>Salva</button></div>
+    </form>
+    <div class="panel mt16"><div class="label">Link utili</div>
+      <div class="small mt8">Portale ospiti: <a href="./" target="_blank">${location.origin + location.pathname.replace('admin.html', '')}</a><br>
+      Tablet staff: <a href="staff.html" target="_blank">${location.origin + location.pathname.replace('admin.html', 'staff.html')}</a></div></div>`;
+}
+
+// ---------------------------------------------------------------- UTENTI
+async function usersCall(body) {
+  st.busy = true; draw();
+  const { data, error } = await sb.functions.invoke('admin-users', { body });
+  st.busy = false;
+  if (error || data?.error) { toast('Errore: ' + (data?.error || error?.message)); draw(); return false; }
+  await loadProfiles(); toast('Fatto ✓'); draw(); return true;
+}
+function usersTab() {
+  if (!st.profiles.length) loadProfiles().then(draw);
+  return html`<h1 class="ah">Utenti</h1>
+    <div class="small">Admin: vede e modifica tutto. Staff: solo la schermata del tablet (asporto, prenotazioni, esauriti).</div>
+    <div class="asec mt16">${st.profiles.map(p => html`<div class="arow"><div class="tx"><b>${p.display_name}</b> <span class="tag ${p.role === 'admin' ? 'arrived' : 'confirmed'}">${p.role}</span><div class="small">Accesso: ${shortUser(p.email)}</div></div>
+      <div class="ud" style="flex-direction:row;gap:6px">
+        <button class="sbtn" @click=${async () => { const pw = prompt('Nuova password (almeno 8 caratteri) per ' + p.display_name); if (pw) usersCall({ action: 'password', user_id: p.user_id, password: pw }); }}>Password</button>
+        ${p.user_id !== st.me.user_id ? html`<button class="sbtn" @click=${() => { if (confirm('Eliminare ' + p.display_name + '?')) usersCall({ action: 'delete', user_id: p.user_id }); }}>${ico('trash', 14)}</button>` : nothing}</div></div>`)}</div>
+    <form class="mform panel mt16" @submit=${async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); if (await usersCall({ action: 'create', ...f })) e.target.reset(); }}>
+      <div class="label">Nuovo utente</div>
+      <div class="two"><label class="field"><span class="label">Nome</span><input name="name" required placeholder="Cucina"></label>
+        <label class="field"><span class="label">Accesso (parola semplice o email)</span><input name="login" required placeholder="cucina" autocapitalize="none"></label></div>
+      <div class="two"><label class="field"><span class="label">Password (min. 8)</span><input name="password" required minlength="8"></label>
+        <label class="field"><span class="label">Ruolo</span><select name="role"><option value="staff">Staff (tablet)</option><option value="admin">Admin</option></select></label></div>
+      <div class="actions"><button class="btn btn-k" ?disabled=${st.busy}>Crea utente</button></div>
+    </form>`;
+}
+
+// ---------------------------------------------------------------- STATISTICHE
+async function loadStats() {
+  try { st.stats = await q(sb.rpc('stats', { p_from: st.range.from, p_to: st.range.to })); } catch (e) { toast('Errore: ' + e.message); }
+  draw();
+}
+function bars(obj, labels = {}) {
+  const e = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
+  const max = Math.max(1, ...e.map(x => x[1]));
+  return e.length ? html`<div class="bars">${e.map(([k, n]) => html`<div class="b"><span>${labels[k] || k}</span><i style="width:${n / max * 100}%"></i><b>${n}</b></div>`)}</div>` : html`<div class="small">Nessun dato</div>`;
+}
+function statsTab() {
+  if (!st.stats) loadStats();
+  const s = st.stats || {};
+  const set = (from, to) => { st.range = { from, to }; loadStats(); };
+  const today = romeParts().date;
+  const pages = { home: 'Home', asporto: 'Asporto', carrello: 'Carrello', prenota: 'Prenota', eventi: 'Eventi', mappa: 'Mappa', locali: 'Locali', privacy: 'Privacy' };
+  st.venues.forEach(v => { pages['v_' + v.id] = v.name; pages['v_' + v.id + '_menu'] = v.name + ' · menu'; pages['v_' + v.id + '_vini'] = v.name + ' · vini'; });
+  const tot = Object.values(s.visits_by_lang || {}).reduce((a, b) => a + b, 0);
+  return html`<h1 class="ah">Statistiche</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="sbtn" @click=${() => set(today, today)}>Oggi</button><button class="sbtn" @click=${() => set(addDays(today, -6), today)}>7 giorni</button>
+      <button class="sbtn" @click=${() => set(addDays(today, -29), today)}>30 giorni</button><button class="sbtn" @click=${() => set(today.slice(0, 4) + '-01-01', today)}>Stagione</button>
+      <input type="date" .value=${st.range.from} @change=${e => set(e.target.value, st.range.to)}> → <input type="date" .value=${st.range.to} @change=${e => set(st.range.from, e.target.value)}></div>
+    <div class="kpis mt16">
+      <div><b>${tot}</b><span>aperture del portale</span></div>
+      <div><b>${s.orders?.count ?? '–'}</b><span>ordini asporto</span></div>
+      <div><b>${s.orders ? money2(s.orders.total) : '–'}</b><span>incasso asporto</span></div>
+      <div><b>${Object.values(s.reservations || {}).reduce((a, r) => a + r.people, 0)}</b><span>coperti prenotati</span></div></div>
+    <div class="grid2 mt16">
+      <div class="panel"><div class="label">Lingue degli ospiti</div>${bars(s.visits_by_lang, { de: 'Tedesco', nl: 'Olandese', en: 'Inglese', it: 'Italiano', fr: 'Francese' })}</div>
+      <div class="panel"><div class="label">Pagine più viste</div>${bars(s.visits_by_page, pages)}</div>
+      <div class="panel"><div class="label">Piatti più ordinati</div>${bars(Object.fromEntries((s.top_items || []).map(x => [x.name, x.qty])))}</div>
+      <div class="panel"><div class="label">Prenotazioni per locale</div>${Object.entries(s.reservations || {}).map(([k, r]) => html`<div class="kv"><span>${V(k)?.name}</span><b>${r.count} tavoli · ${r.people} coperti · ${r.noshow} no-show</b></div>`)}
+        ${s.orders?.rejected ? html`<div class="kv"><span>Ordini rifiutati</span><b>${s.orders.rejected}</b></div>` : nothing}</div>
+    </div>
+    <div class="small mt16">Contiamo solo numeri anonimi: nessun dato personale. I nomi degli ospiti si cancellano ogni lunedì notte.</div>`;
+}
+
+// ---------------------------------------------------------------- shell
+const TABS = [['menu', 'Menu e vini', 'menu'], ['specials', 'Specials', 'star'], ['eventi', 'Eventi', 'cal'], ['locali', 'Locali e orari', 'store'], ['prenotazioni', 'Prenotazioni', 'clock'], ['impostazioni', 'Asporto e privacy', 'gear'], ['utenti', 'Utenti', 'user'], ['statistiche', 'Statistiche', 'chart']];
+function editor() {
+  const e = st.edit; if (!e || ['venue', 'booking', 'settings'].includes(e.t)) return nothing;
+  const body = e.t === 'item' ? itemForm(e.row) : e.t === 'section' ? sectionForm(e.row) : e.t === 'special' ? specialForm(e.row) : e.t === 'event' ? eventForm(e.row) : nothing;
+  return html`<div class="modal top" @click=${ev => { if (ev.target === ev.currentTarget) { st.edit = null; draw(); } }}><div class="box wide aform">${body}</div></div>`;
+}
+function draw() {
+  if (st.me === undefined) { render(html`<div class="skeleton">Un attimo…</div>`, $app); return; }
+  if (!st.me || st.me.role !== 'admin') {
+    render(html`${loginView(st, draw, start, 'Pagina admin')}${st.me && st.me.role !== 'admin' ? html`<div class="center small">Questo utente non è admin. <a href="staff.html">Vai al tablet</a> · <a href="#" @click=${logout}>Esci</a></div>` : nothing}`, $app);
+    return;
+  }
+  const body = { menu: menuTab, specials: specialsTab, eventi: eventsTab, locali: venuesTab, prenotazioni: bookingTab, impostazioni: settingsTab, utenti: usersTab, statistiche: statsTab }[st.tab] || menuTab;
+  render(html`<div class="adm">
+    <aside><img src="img/logo_mamas_iv.png" alt="MAMA'S"><div class="label" style="color:var(--soft);margin:6px 0 18px">Admin</div>
+      ${TABS.map(([k, l, i]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${ico(i, 18)} ${l}</a>`)}
+      <span style="flex:1"></span>
+      <a href="staff.html">${ico('bell', 18)} Tablet staff</a><a href="./" target="_blank">${ico('eye', 18)} Vedi il portale</a>
+      <a href="#" @click=${e => { e.preventDefault(); logout(); }}>${ico('logout', 18)} Esci (${st.me.display_name})</a></aside>
+    <main>${st.venues.length ? body() : html`<div class="skeleton">Carico…</div>`}</main></div>
+    ${editor()}${st.toast ? html`<div class="toast">${st.toast}</div>` : nothing}`, $app);
+}
+window.addEventListener('hashchange', () => { st.tab = location.hash.replace('#', '') || 'menu'; st.edit = null; if (st.tab === 'statistiche') st.stats = null; draw(); window.scrollTo(0, 0); });
+async function start() {
+  st.me = await currentProfile();
+  if (st.me?.role === 'admin') { await loadAll(); }
+  draw();
+}
+draw();
+start().catch(e => { console.error(e); st.me = null; draw(); });

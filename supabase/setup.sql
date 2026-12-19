@@ -1,0 +1,677 @@
+-- MAMA'S portale: schema + contenuti iniziali. Incolla tutto nel SQL Editor di Supabase e premi Run.
+-- =====================================================================
+--  MAMA'S – Portale ospiti
+--  Schema completo: contenuti, asporto, prenotazioni, utenti, statistiche,
+--  cancellazione settimanale dei dati personali.
+--  Da eseguire una volta nel SQL Editor di Supabase.
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------
+--  Utilità
+-- ---------------------------------------------------------------------
+create or replace function public.rome_now() returns timestamp
+language sql stable as $$ select (now() at time zone 'Europe/Rome') $$;
+
+create or replace function public.rome_today() returns date
+language sql stable as $$ select (now() at time zone 'Europe/Rome')::date $$;
+
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
+
+-- ---------------------------------------------------------------------
+--  Utenti dello staff
+-- ---------------------------------------------------------------------
+create table if not exists public.profiles (
+  user_id      uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null default '',
+  email        text,
+  role         text not null default 'staff' check (role in ('admin','staff')),
+  created_at   timestamptz not null default now()
+);
+
+create or replace function public.my_role() returns text
+language sql stable security definer set search_path = public as $$
+  select role from public.profiles where user_id = auth.uid()
+$$;
+
+create or replace function public.is_staff() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select role in ('admin','staff') from public.profiles where user_id = auth.uid()), false)
+$$;
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select role = 'admin' from public.profiles where user_id = auth.uid()), false)
+$$;
+
+-- ---------------------------------------------------------------------
+--  Impostazioni generali (una riga sola)
+-- ---------------------------------------------------------------------
+create table if not exists public.settings (
+  id               int primary key default 1 check (id = 1),
+  takeaway_open    boolean not null default true,    -- pausa asporto dal tablet
+  takeaway_wait    int     not null default 25,      -- minuti mostrati agli ospiti
+  takeaway_venue   text    not null default 'rest',
+  takeaway_note    jsonb   not null default '{}',     -- testo sotto il tempo d'attesa
+  max_open_orders_per_pitch int not null default 3,
+  privacy          jsonb   not null default '{}',     -- titolare, email, indirizzo
+  map_image        text,                              -- piantina caricata (facoltativa)
+  updated_at       timestamptz not null default now()
+);
+insert into public.settings (id) values (1) on conflict do nothing;
+
+-- ---------------------------------------------------------------------
+--  Locali
+-- ---------------------------------------------------------------------
+create table if not exists public.venues (
+  id           text primary key,                    -- rest, river, pool, market
+  sort         int  not null default 0,
+  name         text not null,
+  color        text not null,
+  fg           text not null default '#000000',
+  tagline      jsonb not null default '{}',
+  description  jsonb not null default '{}',
+  short        jsonb not null default '{}',          -- testo breve sui riquadri della home
+  season_from  date,
+  season_to    date,
+  hours        jsonb not null default '{}',          -- {"1":[["12:00","14:30"]], ... "7":[...]} 1 = lunedì
+  hours_note   jsonb not null default '{}',
+  hero_photo   text,
+  photos       jsonb not null default '[]',          -- ["url", ...]
+  place_note   jsonb not null default '{}',          -- dove si trova nel campeggio
+  walk_minutes int,
+  features     jsonb not null default '{}',          -- {"menu":true,"wine":true,"booking":true,"takeaway":true,"aisles":false}
+  booking      jsonb not null default '{}',          -- vedi book_table()
+  updated_at   timestamptz not null default now()
+);
+
+-- Sezioni di menu, carta dei vini e corsie del Market
+create table if not exists public.menu_sections (
+  id         bigint generated always as identity primary key,
+  venue      text not null references public.venues(id) on delete cascade,
+  kind       text not null default 'menu' check (kind in ('menu','wine','aisle')),
+  name       jsonb not null default '{}',
+  note       jsonb not null default '{}',
+  sort       int  not null default 0,
+  visible    boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+create index if not exists menu_sections_venue on public.menu_sections(venue, kind, sort);
+
+create table if not exists public.menu_items (
+  id          bigint generated always as identity primary key,
+  section_id  bigint not null references public.menu_sections(id) on delete cascade,
+  name        jsonb not null default '{}',
+  description jsonb not null default '{}',
+  price       numeric(7,2),                 -- prezzo (bottiglia per i vini)
+  price_glass numeric(7,2),                 -- calice
+  allergens   smallint[] not null default '{}',  -- 1..14 (Reg. UE 1169/2011)
+  frozen      boolean not null default false,    -- * surgelato / abbattuto
+  vegetarian  boolean not null default false,
+  takeaway    boolean not null default false,    -- ordinabile da asporto
+  available   boolean not null default true,     -- false = esaurito
+  visible     boolean not null default true,
+  photo       text,                              -- solo corsie Market
+  sort        int not null default 0,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists menu_items_section on public.menu_items(section_id, sort);
+
+-- Specials della lavagna
+create table if not exists public.specials (
+  id          bigint generated always as identity primary key,
+  venue       text not null references public.venues(id) on delete cascade,
+  name        jsonb not null default '{}',
+  price_text  text,                 -- "16" oppure "7 al calice"
+  valid_from  date,
+  valid_to    date,
+  sort        int not null default 0,
+  visible     boolean not null default true,
+  updated_at  timestamptz not null default now()
+);
+
+-- Eventi
+create table if not exists public.events (
+  id         bigint generated always as identity primary key,
+  venue      text not null references public.venues(id) on delete cascade,
+  day        date not null,
+  time       text,                  -- "19:00"
+  title      jsonb not null default '{}',
+  note       jsonb not null default '{}',
+  bookable   boolean not null default false,  -- mostra "Prenota"
+  visible    boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+create index if not exists events_day on public.events(day);
+
+-- ---------------------------------------------------------------------
+--  Asporto
+-- ---------------------------------------------------------------------
+create table if not exists public.orders (
+  id            bigint generated always as identity primary key,
+  token         uuid not null default gen_random_uuid() unique,
+  day           date not null default public.rome_today(),
+  num           int  not null,
+  name          text,
+  pitch         text,
+  phone         text,
+  notes         text,
+  lang          text not null default 'it',
+  items         jsonb not null,      -- [{id,name,qty,price}]
+  total         numeric(8,2) not null,
+  status        text not null default 'new'
+                check (status in ('new','accepted','ready','collected','rejected','cancelled')),
+  wait_min      int,
+  ready_at      timestamptz,
+  reject_reason text,
+  anonymized    boolean not null default false,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists orders_day on public.orders(day, status);
+
+-- ---------------------------------------------------------------------
+--  Prenotazioni tavoli
+-- ---------------------------------------------------------------------
+create table if not exists public.reservations (
+  id          bigint generated always as identity primary key,
+  token       uuid not null default gen_random_uuid() unique,
+  venue       text not null references public.venues(id),
+  day         date not null,
+  service     text not null,           -- lunch / dinner
+  time        text not null,           -- "19:30"
+  people      int  not null check (people between 1 and 40),
+  name        text,
+  pitch       text,
+  phone       text,
+  notes       text,
+  lang        text not null default 'it',
+  status      text not null default 'pending'
+              check (status in ('pending','confirmed','rejected','cancelled','arrived','noshow')),
+  source      text not null default 'guest' check (source in ('guest','staff')),
+  staff_note  text,
+  anonymized  boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists reservations_day on public.reservations(venue, day, status);
+
+-- ---------------------------------------------------------------------
+--  Statistiche anonime (solo contatori, nessun dato personale)
+-- ---------------------------------------------------------------------
+create table if not exists public.visits (
+  day  date not null,
+  page text not null,
+  lang text not null,
+  n    int  not null default 0,
+  primary key (day, page, lang)
+);
+
+-- Trigger updated_at
+do $$ declare t text; begin
+  foreach t in array array['settings','venues','menu_sections','menu_items','specials','events','orders','reservations'] loop
+    execute format('drop trigger if exists touch on public.%I', t);
+    execute format('create trigger touch before update on public.%I for each row execute function public.touch_updated_at()', t);
+  end loop;
+end $$;
+
+-- =====================================================================
+--  Permessi (Row Level Security)
+-- =====================================================================
+alter table public.profiles      enable row level security;
+alter table public.settings      enable row level security;
+alter table public.venues        enable row level security;
+alter table public.menu_sections enable row level security;
+alter table public.menu_items    enable row level security;
+alter table public.specials      enable row level security;
+alter table public.events        enable row level security;
+alter table public.orders        enable row level security;
+alter table public.reservations  enable row level security;
+alter table public.visits        enable row level security;
+
+-- Contenuti pubblici: tutti leggono, solo admin scrive
+do $$ declare t text; begin
+  foreach t in array array['settings','venues','menu_sections','menu_items','specials','events'] loop
+    execute format('drop policy if exists read_all on public.%I', t);
+    execute format('create policy read_all on public.%I for select using (true)', t);
+    execute format('drop policy if exists admin_write on public.%I', t);
+    execute format('create policy admin_write on public.%I for all to authenticated using (public.is_admin()) with check (public.is_admin())', t);
+  end loop;
+end $$;
+
+-- Profili: ognuno vede il proprio, admin vede e gestisce tutti
+drop policy if exists own_read on public.profiles;
+create policy own_read on public.profiles for select to authenticated using (user_id = auth.uid() or public.is_admin());
+drop policy if exists admin_all on public.profiles;
+create policy admin_all on public.profiles for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- Ordini e prenotazioni: solo lo staff (gli ospiti passano dalle funzioni qui sotto)
+drop policy if exists staff_all on public.orders;
+create policy staff_all on public.orders for all to authenticated using (public.is_staff()) with check (public.is_staff());
+drop policy if exists staff_all on public.reservations;
+create policy staff_all on public.reservations for all to authenticated using (public.is_staff()) with check (public.is_staff());
+
+drop policy if exists admin_read on public.visits;
+create policy admin_read on public.visits for select to authenticated using (public.is_admin());
+
+-- Privilegi base sulle tabelle (RLS decide poi riga per riga)
+grant usage on schema public to anon, authenticated;
+grant select on public.settings, public.venues, public.menu_sections, public.menu_items, public.specials, public.events to anon, authenticated;
+grant insert, update, delete on public.settings, public.venues, public.menu_sections, public.menu_items, public.specials, public.events to authenticated;
+grant select, insert, update, delete on public.orders, public.reservations, public.profiles to authenticated;
+grant select on public.visits to authenticated;
+revoke all on public.orders, public.reservations, public.visits, public.profiles from anon;
+
+-- =====================================================================
+--  Funzioni per gli ospiti (unico accesso anonimo ai dati privati)
+-- =====================================================================
+
+-- Il locale è aperto adesso? (stagione + orari della settimana)
+create or replace function public.venue_open_now(v_id text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare v venues; n timestamp := rome_now(); r jsonb;
+begin
+  select * into v from venues where id = v_id;
+  if not found then return false; end if;
+  if v.season_from is not null and n::date < v.season_from then return false; end if;
+  if v.season_to   is not null and n::date > v.season_to   then return false; end if;
+  for r in select * from jsonb_array_elements(coalesce(v.hours -> extract(isodow from n)::int::text, '[]')) loop
+    if n::time >= (r->>0)::time and n::time < (r->>1)::time then return true; end if;
+  end loop;
+  return false;
+end $$;
+
+-- Stato dell'asporto mostrato agli ospiti
+create or replace function public.takeaway_state() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'open', s.takeaway_open and public.venue_open_now(s.takeaway_venue),
+    'paused', not s.takeaway_open,
+    'venue_open', public.venue_open_now(s.takeaway_venue),
+    'wait', s.takeaway_wait)
+  from settings s where id = 1
+$$;
+
+-- Invio ordine d'asporto. Prezzi e disponibilità vengono SEMPRE presi dal database.
+create or replace function public.place_order(p jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  s settings; it jsonb; mi record; lines jsonb := '[]'; tot numeric := 0; q int; n int; o orders;
+  v_name text := left(trim(coalesce(p->>'name','')), 60);
+  v_pitch text := upper(left(trim(coalesce(p->>'pitch','')), 12));
+  v_lang text := coalesce(nullif(p->>'lang',''), 'it');
+begin
+  select * into s from settings where id = 1;
+  if not s.takeaway_open then raise exception 'takeaway_paused' using errcode = 'P0001'; end if;
+  if not public.venue_open_now(s.takeaway_venue) then raise exception 'takeaway_closed' using errcode = 'P0001'; end if;
+  if length(v_name) < 2 then raise exception 'name_required' using errcode = 'P0001'; end if;
+  if length(v_pitch) < 1 then raise exception 'pitch_required' using errcode = 'P0001'; end if;
+  if coalesce((p->>'consent')::boolean, false) is not true then raise exception 'consent_required' using errcode = 'P0001'; end if;
+  if jsonb_typeof(p->'items') <> 'array' or jsonb_array_length(p->'items') = 0 or jsonb_array_length(p->'items') > 30 then
+    raise exception 'empty_order' using errcode = 'P0001';
+  end if;
+
+  -- limite anti-scherzi: ordini aperti per la stessa piazzola
+  if (select count(*) from orders where day = rome_today() and pitch = v_pitch and status in ('new','accepted','ready'))
+       >= s.max_open_orders_per_pitch then
+    raise exception 'too_many_orders' using errcode = 'P0001';
+  end if;
+
+  for it in select * from jsonb_array_elements(p->'items') loop
+    q := (it->>'qty')::int;
+    if q is null or q < 1 or q > 20 then raise exception 'bad_qty' using errcode = 'P0001'; end if;
+    select i.id, i.name, i.price, i.available, i.takeaway, i.visible, sec.venue, sec.visible as sv
+      into mi from menu_items i join menu_sections sec on sec.id = i.section_id
+     where i.id = (it->>'id')::bigint;
+    if not found or not mi.takeaway or not mi.visible or not mi.sv or mi.venue <> s.takeaway_venue or mi.price is null then
+      raise exception 'item_not_orderable' using errcode = 'P0001';
+    end if;
+    if not mi.available then
+      raise exception 'item_sold_out:%', mi.id using errcode = 'P0001';
+    end if;
+    lines := lines || jsonb_build_object('id', mi.id, 'name', mi.name, 'qty', q, 'price', mi.price);
+    tot := tot + q * mi.price;
+  end loop;
+
+  perform pg_advisory_xact_lock(hashtext('orders_num'));
+  select coalesce(max(num), 0) + 1 into n from orders where day = rome_today();
+
+  insert into orders (num, name, pitch, phone, notes, lang, items, total)
+  values (n, v_name, v_pitch, nullif(left(trim(coalesce(p->>'phone','')), 30), ''),
+          nullif(left(trim(coalesce(p->>'notes','')), 400), ''), v_lang, lines, tot)
+  returning * into o;
+
+  return jsonb_build_object('token', o.token, 'num', o.num);
+end $$;
+
+create or replace function public.order_status(t uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('num', num, 'status', status, 'wait_min', wait_min, 'ready_at', ready_at,
+    'items', items, 'total', total, 'name', name, 'pitch', pitch, 'created_at', created_at,
+    'reject_reason', reject_reason, 'day', day)
+  from orders where token = t and not anonymized
+$$;
+
+create or replace function public.cancel_order(t uuid) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  update orders set status = 'cancelled' where token = t and status = 'new';
+  return found;
+end $$;
+
+-- ---------------------------------------------------------------------
+--  Prenotazioni
+--  venues.booking = {
+--    "enabled": true,
+--    "days_ahead": 30, "max_people": 10, "min_notice_min": 60,
+--    "auto_confirm_max": 6,     -- conferma automatica fino a N persone (0 = sempre manuale)
+--    "closed_dates": ["2027-08-15"],
+--    "services": [
+--      {"id":"lunch","days":[1,2,3,4,5,6,7],"slots":[{"t":"12:00","cap":30}, ...]},
+--      {"id":"dinner","days":[3,4,5,6,7],"slots":[{"t":"18:30","g":"T1","cap":50},{"t":"19:00","g":"T1","cap":50}, ...]}
+--      (stesso "g" = stesso turno: gli orari d'arrivo condividono i coperti)
+--    ] }
+-- ---------------------------------------------------------------------
+create or replace function public.booking_slots(v_id text, d date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v venues; b jsonb; sv jsonb; sl jsonb; res jsonb := '[]'; used int; cap int; n timestamp := rome_now();
+        slots jsonb; open boolean;
+begin
+  select * into v from venues where id = v_id;
+  if not found then return '[]'; end if;
+  b := v.booking;
+  if not coalesce((b->>'enabled')::boolean, false) then return '[]'; end if;
+  if d < n::date or d > n::date + coalesce((b->>'days_ahead')::int, 30) then return '[]'; end if;
+  if v.season_from is not null and d < v.season_from then return '[]'; end if;
+  if v.season_to   is not null and d > v.season_to   then return '[]'; end if;
+  if coalesce(b->'closed_dates', '[]') ? d::text then return '[]'; end if;
+
+  for sv in select * from jsonb_array_elements(coalesce(b->'services','[]')) loop
+    if not (coalesce(sv->'days','[1,2,3,4,5,6,7]') @> to_jsonb(extract(isodow from d)::int)) then continue; end if;
+    slots := '[]';
+    for sl in select * from jsonb_array_elements(coalesce(sv->'slots','[]')) loop
+      -- un turno può avere più orari d'arrivo che condividono gli stessi coperti (stesso "g")
+      cap := coalesce((sl->>'cap')::int, 0);
+      select coalesce(sum(people), 0) into used from reservations
+       where venue = v_id and day = d and status in ('pending','confirmed','arrived')
+         and time in (select x->>'t' from jsonb_array_elements(sv->'slots') x
+                       where coalesce(x->>'g', x->>'t') = coalesce(sl->>'g', sl->>'t'));
+      open := (d + (sl->>'t')::time) > n + make_interval(mins => coalesce((b->>'min_notice_min')::int, 60));
+      slots := slots || jsonb_build_object('t', sl->>'t', 'left', greatest(cap - used, 0), 'open', open);
+    end loop;
+    res := res || jsonb_build_object('id', sv->>'id', 'slots', slots);
+  end loop;
+  return res;
+end $$;
+
+create or replace function public.book_table(p jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare v venues; b jsonb; slots jsonb; sv jsonb; sl jsonb; ok boolean := false; r reservations;
+  v_day date := (p->>'day')::date; v_time text := p->>'time'; v_service text := p->>'service';
+  v_people int := (p->>'people')::int;
+  v_name text := left(trim(coalesce(p->>'name','')), 60);
+  v_pitch text := upper(left(trim(coalesce(p->>'pitch','')), 12));
+  auto_max int; st text;
+begin
+  select * into v from venues where id = p->>'venue';
+  if not found then raise exception 'venue_not_found' using errcode = 'P0001'; end if;
+  b := v.booking;
+  if length(v_name) < 2 then raise exception 'name_required' using errcode = 'P0001'; end if;
+  if length(v_pitch) < 1 then raise exception 'pitch_required' using errcode = 'P0001'; end if;
+  if coalesce((p->>'consent')::boolean, false) is not true then raise exception 'consent_required' using errcode = 'P0001'; end if;
+  if v_people is null or v_people < 1 or v_people > coalesce((b->>'max_people')::int, 10) then
+    raise exception 'too_many_people' using errcode = 'P0001';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('book_' || v.id || v_day::text));
+  slots := public.booking_slots(v.id, v_day);
+  for sv in select * from jsonb_array_elements(slots) loop
+    if sv->>'id' <> v_service then continue; end if;
+    for sl in select * from jsonb_array_elements(sv->'slots') loop
+      if sl->>'t' = v_time and (sl->>'open')::boolean and (sl->>'left')::int >= v_people then ok := true; end if;
+    end loop;
+  end loop;
+  if not ok then raise exception 'slot_full' using errcode = 'P0001'; end if;
+
+  -- doppioni: stessa piazzola, stesso locale, stesso giorno e servizio
+  if exists (select 1 from reservations where venue = v.id and day = v_day and service = v_service
+               and pitch = v_pitch and status in ('pending','confirmed')) then
+    raise exception 'already_booked' using errcode = 'P0001';
+  end if;
+
+  auto_max := coalesce((b->>'auto_confirm_max')::int, 0);
+  st := case when v_people <= auto_max then 'confirmed' else 'pending' end;
+
+  insert into reservations (venue, day, service, time, people, name, pitch, phone, notes, lang, status)
+  values (v.id, v_day, v_service, v_time, v_people, v_name, v_pitch,
+          nullif(left(trim(coalesce(p->>'phone','')), 30), ''),
+          nullif(left(trim(coalesce(p->>'notes','')), 400), ''),
+          coalesce(nullif(p->>'lang',''), 'it'), st)
+  returning * into r;
+  return jsonb_build_object('token', r.token, 'status', r.status);
+end $$;
+
+create or replace function public.reservation_status(t uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('venue', venue, 'day', day, 'service', service, 'time', time,
+    'people', people, 'name', name, 'pitch', pitch, 'status', status, 'created_at', created_at)
+  from reservations where token = t and not anonymized
+$$;
+
+create or replace function public.cancel_reservation(t uuid) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  update reservations set status = 'cancelled'
+   where token = t and status in ('pending','confirmed') and (day > rome_today() or (day = rome_today() and time::time > rome_now()::time));
+  return found;
+end $$;
+
+-- Contatore visite anonimo
+create or replace function public.track(p_page text, p_lang text) returns void
+language sql volatile security definer set search_path = public as $$
+  insert into visits (day, page, lang, n)
+  values (rome_today(), left(coalesce(p_page,'?'), 40), left(coalesce(p_lang,'?'), 5), 1)
+  on conflict (day, page, lang) do update set n = visits.n + 1
+$$;
+
+-- Staff: segna un piatto esaurito / di nuovo disponibile (anche chi non è admin)
+create or replace function public.set_item_available(p_id bigint, p_available boolean) returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'forbidden' using errcode = '42501'; end if;
+  update menu_items set available = p_available where id = p_id;
+end $$;
+
+-- Staff: pausa asporto e tempo d'attesa
+create or replace function public.set_takeaway(p_open boolean, p_wait int) returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'forbidden' using errcode = '42501'; end if;
+  update settings set takeaway_open = coalesce(p_open, takeaway_open),
+                      takeaway_wait = greatest(5, least(120, coalesce(p_wait, takeaway_wait)))
+   where id = 1;
+end $$;
+
+-- Statistiche per l'admin
+create or replace function public.stats(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'visits_by_lang', (select coalesce(jsonb_object_agg(lang, n), '{}') from
+        (select lang, sum(n)::int n from visits where day between p_from and p_to and page = 'home' group by lang) x),
+    'visits_by_page', (select coalesce(jsonb_object_agg(page, n), '{}') from
+        (select page, sum(n)::int n from visits where day between p_from and p_to group by page) x),
+    'visits_by_day', (select coalesce(jsonb_agg(jsonb_build_object('day', day, 'n', n) order by day), '[]') from
+        (select day, sum(n)::int n from visits where day between p_from and p_to and page = 'home' group by day) x),
+    'orders', (select jsonb_build_object('count', count(*), 'total', coalesce(sum(total), 0),
+                 'rejected', count(*) filter (where status = 'rejected'))
+               from orders where day between p_from and p_to and status in ('collected','ready','accepted','rejected')),
+    'orders_by_lang', (select coalesce(jsonb_object_agg(lang, n), '{}') from
+        (select lang, count(*) n from orders where day between p_from and p_to and status <> 'cancelled' group by lang) x),
+    'top_items', (select coalesce(jsonb_agg(x order by x.qty desc), '[]') from
+        (select (li->'name'->>'it') as name, sum((li->>'qty')::int) qty
+           from orders, jsonb_array_elements(items) li
+          where day between p_from and p_to and status in ('collected','ready','accepted')
+          group by 1 order by 2 desc limit 10) x),
+    'reservations', (select coalesce(jsonb_object_agg(venue, jsonb_build_object('count', c, 'people', pp, 'noshow', ns)), '{}') from
+        (select venue, count(*) c, sum(people) pp, count(*) filter (where status = 'noshow') ns
+           from reservations where day between p_from and p_to and status in ('confirmed','arrived','noshow') group by venue) x)
+  );
+end $$;
+
+-- Privacy: a fine settimana si cancellano nomi, piazzole, telefoni e note.
+-- Restano solo numeri anonimi per le statistiche.
+create or replace function public.purge_personal_data() returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare cutoff date := date_trunc('week', rome_today())::date; a int; b int;
+begin
+  update orders set name = null, pitch = null, phone = null, notes = null, anonymized = true,
+                    status = case when status in ('new','accepted','ready') then 'collected' else status end
+   where day < cutoff and not anonymized;
+  get diagnostics a = row_count;
+  update reservations set name = null, pitch = null, phone = null, notes = null, staff_note = null, anonymized = true
+   where day < cutoff and not anonymized;
+  get diagnostics b = row_count;
+  return jsonb_build_object('orders', a, 'reservations', b, 'before', cutoff);
+end $$;
+
+-- Permessi sulle funzioni
+revoke execute on all functions in schema public from public, anon, authenticated;
+grant execute on function public.rome_now(), public.rome_today(), public.my_role(), public.is_staff(), public.is_admin(),
+  public.venue_open_now(text), public.takeaway_state(), public.place_order(jsonb), public.order_status(uuid),
+  public.cancel_order(uuid), public.booking_slots(text, date), public.book_table(jsonb),
+  public.reservation_status(uuid), public.cancel_reservation(uuid), public.track(text, text)
+  to anon, authenticated;
+grant execute on function public.set_item_available(bigint, boolean), public.set_takeaway(boolean, int),
+  public.stats(date, date) to authenticated;
+grant execute on function public.touch_updated_at() to anon, authenticated;
+-- purge_personal_data: solo il cron (proprietario) e l'admin tramite dashboard
+
+-- =====================================================================
+--  Tempo reale (tablet), foto, cron settimanale — solo su Supabase
+-- =====================================================================
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin alter publication supabase_realtime add table public.orders; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.reservations; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.settings; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.menu_items; exception when duplicate_object then null; end;
+  end if;
+end $$;
+
+do $$ begin
+  if exists (select 1 from pg_namespace where nspname = 'storage') then
+    insert into storage.buckets (id, name, public) values ('media', 'media', true) on conflict (id) do nothing;
+    execute 'drop policy if exists media_read on storage.objects';
+    execute $p$create policy media_read on storage.objects for select using (bucket_id = 'media')$p$;
+    execute 'drop policy if exists media_admin on storage.objects';
+    execute $p$create policy media_admin on storage.objects for all to authenticated
+             using (bucket_id = 'media' and public.is_admin()) with check (bucket_id = 'media' and public.is_admin())$p$;
+  end if;
+end $$;
+
+do $$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.unschedule(jobid) from cron.job where jobname = 'mamas_purge_weekly';
+    -- ogni lunedì alle 03:00 UTC: cancella i dati personali della settimana precedente
+    perform cron.schedule('mamas_purge_weekly', '0 3 * * 1', 'select public.purge_personal_data()');
+  end if;
+end $$;
+
+-- Contenuti iniziali (segnaposto). Generato da make_seed.py
+begin;
+delete from public.events; delete from public.specials; delete from public.menu_items; delete from public.menu_sections; delete from public.venues;
+insert into public.venues (id, sort, name, color, fg, tagline, description, short, season_from, season_to, hours, hours_note, hero_photo, photos, place_note, walk_minutes, features, booking) values ('rest', 1, 'Mama''s Restaurant', '#7FA73D', '#000000', '{"it": "il piacere di stare a tavola", "de": "die Freude am gemeinsamen Essen", "nl": "het plezier van samen aan tafel", "en": "the joy of good company at the table", "fr": "le plaisir d’être à table"}'::jsonb, '{"it": "Cucina italiana, pizza e vino buono, a pranzo e a cena. Informale, come a casa.", "de": "Italienische Küche, Pizza und guter Wein, mittags und abends. Ungezwungen, wie zu Hause.", "nl": "Italiaanse keuken, pizza en goede wijn, voor lunch en diner. Informeel, net als thuis.", "en": "Italian cooking, pizza and good wine, for lunch and dinner. Relaxed, just like home.", "fr": "Cuisine italienne, pizza et bon vin, midi et soir. Décontracté, comme à la maison."}'::jsonb, '{"it": "Pizza, cucina italiana e vino buono. A pranzo e a cena.", "de": "Pizza, italienische Küche und guter Wein. Mittags und abends.", "nl": "Pizza, Italiaanse keuken en goede wijn. Lunch en diner.", "en": "Pizza, Italian food and good wine. Lunch and dinner.", "fr": "Pizza, cuisine italienne et bon vin. Midi et soir."}'::jsonb, '2027-03-18', '2027-10-15', '{"1": [["12:00", "14:30"], ["18:30", "22:30"]], "2": [["12:00", "14:30"], ["18:30", "22:30"]], "3": [["12:00", "14:30"], ["18:30", "22:30"]], "4": [["12:00", "14:30"], ["18:30", "22:30"]], "5": [["12:00", "14:30"], ["18:30", "22:30"]], "6": [["12:00", "15:00"], ["18:30", "23:00"]], "7": [["12:00", "15:00"], ["18:30", "22:30"]]}'::jsonb, '{}'::jsonb, 'img/rest_hero.jpg', '["img/rest.jpg", "img/g1.jpg", "img/g2.jpg"]'::jsonb, '{"it": "Vicino alla reception, sul viale principale", "de": "Nahe der Rezeption, an der Hauptallee", "nl": "Bij de receptie, aan de hoofdlaan", "en": "Near reception, on the main avenue", "fr": "Près de la réception, sur l’allée principale"}'::jsonb, 2, '{"menu": true, "wine": true, "booking": true, "takeaway": true}'::jsonb, '{"enabled": true, "days_ahead": 30, "max_people": 12, "min_notice_min": 60, "auto_confirm_max": 6, "closed_dates": [], "services": [{"id": "lunch", "days": [1, 2, 3, 4, 5, 6, 7], "slots": [{"t": "12:00", "g": "12:00", "cap": 60}, {"t": "12:30", "g": "12:00", "cap": 60}, {"t": "13:00", "g": "13:00", "cap": 60}, {"t": "13:30", "g": "13:00", "cap": 60}]}, {"id": "dinner", "days": [1, 2, 3, 4, 5, 6, 7], "slots": [{"t": "18:00", "g": "18:00", "cap": 60}, {"t": "18:30", "g": "18:00", "cap": 60}, {"t": "19:30", "g": "19:30", "cap": 60}, {"t": "20:00", "g": "19:30", "cap": 60}]}]}'::jsonb);
+insert into public.venues (id, sort, name, color, fg, tagline, description, short, season_from, season_to, hours, hours_note, hero_photo, photos, place_note, walk_minutes, features, booking) values ('river', 2, 'Mama''s River', '#276235', '#ECE7D1', '{"it": "una cena da ricordare", "de": "ein Abendessen zum Erinnern", "nl": "een diner om te onthouden", "en": "a dinner to remember", "fr": "un dîner inoubliable"}'::jsonb, '{"it": "Cena raccolta sul fiume: piatti curati e vini scelti con calma. Meglio prenotare.", "de": "Ein ruhiges Abendessen am Fluss: sorgfältige Gerichte und mit Bedacht ausgewählte Weine. Reservierung empfohlen.", "nl": "Een rustig diner aan de rivier: verzorgde gerechten en met zorg gekozen wijnen. Reserveren aanbevolen.", "en": "A quiet dinner by the river: carefully made dishes and thoughtfully chosen wines. Booking recommended.", "fr": "Un dîner intime au bord de la rivière : plats soignés et vins choisis avec soin. Réservation conseillée."}'::jsonb, '{"it": "Cena raccolta sul fiume: piatti curati e vini da scoprire.", "de": "Ruhiges Abendessen am Fluss: feine Gerichte und Weine zum Entdecken.", "nl": "Rustig diner aan de rivier: verfijnde gerechten en wijnen om te ontdekken.", "en": "A quiet dinner by the river: fine dishes and wines to discover.", "fr": "Dîner intime au bord de la rivière : plats soignés et vins à découvrir."}'::jsonb, '2027-03-18', '2027-09-30', '{"3": [["17:00", "22:00"]], "4": [["17:00", "22:00"]], "5": [["17:00", "22:00"]], "6": [["17:00", "22:00"]], "7": [["17:00", "22:00"]]}'::jsonb, '{"it": "50 coperti: meglio prenotare.", "de": "50 Plätze: am besten reservieren.", "nl": "50 plaatsen: reserveren aanbevolen.", "en": "50 seats: booking recommended.", "fr": "50 couverts : mieux vaut réserver."}'::jsonb, 'img/river_hero.jpg', '["img/river.jpg", "img/rv_g1.jpg", "img/rv_g2.jpg", "img/rv_g3.jpg"]'::jsonb, '{"it": "Lungo il fiume Toce", "de": "Am Fluss Toce", "nl": "Langs de rivier de Toce", "en": "Along the river Toce", "fr": "Le long de la rivière Toce"}'::jsonb, 5, '{"menu": true, "wine": true, "booking": true}'::jsonb, '{"enabled": true, "days_ahead": 30, "max_people": 10, "min_notice_min": 60, "auto_confirm_max": 0, "closed_dates": [], "services": [{"id": "dinner", "days": [3, 4, 5, 6, 7], "slots": [{"t": "18:30", "g": "18:30", "cap": 50}, {"t": "19:00", "g": "18:30", "cap": 50}, {"t": "20:00", "g": "20:00", "cap": 50}, {"t": "20:30", "g": "20:00", "cap": 50}]}]}'::jsonb);
+insert into public.venues (id, sort, name, color, fg, tagline, description, short, season_from, season_to, hours, hours_note, hero_photo, photos, place_note, walk_minutes, features, booking) values ('pool', 3, 'Mama''s Pool Bar', '#45877F', '#ECE7D1', '{"it": "un tuffo e uno spritz", "de": "ein Sprung ins Wasser und ein Spritz", "nl": "een duik en een spritz", "en": "a swim and a spritz", "fr": "un plongeon et un spritz"}'::jsonb, '{"it": "Drink, gelati e snack a bordo piscina, dalla mattina al tramonto.", "de": "Drinks, Eis und Snacks am Pool, vom Morgen bis zum Sonnenuntergang.", "nl": "Drankjes, ijs en snacks aan het zwembad, van de ochtend tot zonsondergang.", "en": "Drinks, ice cream and snacks by the pool, from morning to sunset.", "fr": "Boissons, glaces et snacks au bord de la piscine, du matin au coucher du soleil."}'::jsonb, '{"it": "Drink, gelati e snack a bordo piscina, tutto il giorno.", "de": "Drinks, Eis und Snacks am Pool, den ganzen Tag.", "nl": "Drankjes, ijs en snacks aan het zwembad, de hele dag.", "en": "Drinks, ice cream and snacks by the pool, all day.", "fr": "Boissons, glaces et snacks au bord de la piscine, toute la journée."}'::jsonb, '2027-05-01', '2027-09-30', '{"1": [["10:00", "19:00"]], "2": [["10:00", "19:00"]], "3": [["10:00", "19:00"]], "4": [["10:00", "19:00"]], "5": [["10:00", "19:00"]], "6": [["10:00", "19:00"]], "7": [["10:00", "19:00"]]}'::jsonb, '{}'::jsonb, 'img/pool_hero.jpg', '["img/pool.jpg", "img/pool_g1.jpg", "img/pool_g2.jpg"]'::jsonb, '{"it": "Accanto alla piscina", "de": "Neben dem Schwimmbad", "nl": "Naast het zwembad", "en": "Next to the swimming pool", "fr": "À côté de la piscine"}'::jsonb, 3, '{"menu": true}'::jsonb, '{"enabled": false}'::jsonb);
+insert into public.venues (id, sort, name, color, fg, tagline, description, short, season_from, season_to, hours, hours_note, hero_photo, photos, place_note, walk_minutes, features, booking) values ('market', 4, 'Mama''s Market', '#B3C43E', '#000000', '{"it": "tutto quello che serve", "de": "alles, was man braucht", "nl": "alles wat je nodig hebt", "en": "everything you need", "fr": "tout ce qu’il faut"}'::jsonb, '{"it": "La spesa di ogni giorno a due passi dalla piazzola: fresco, prodotti locali e una bella scelta di vini.", "de": "Der tägliche Einkauf nur ein paar Schritte vom Stellplatz: frische Ware, lokale Produkte und eine schöne Weinauswahl.", "nl": "De dagelijkse boodschappen vlak bij je plek: vers, lokale producten en een mooie wijnkeuze.", "en": "Everyday shopping a few steps from your pitch: fresh food, local products and a fine choice of wines.", "fr": "Les courses du quotidien à deux pas de votre emplacement : produits frais, locaux et un beau choix de vins."}'::jsonb, '{"it": "La spesa di ogni giorno, prodotti locali e una bella scelta di vini.", "de": "Der tägliche Einkauf, lokale Produkte und eine schöne Weinauswahl.", "nl": "Dagelijkse boodschappen, lokale producten en een mooie wijnkeuze.", "en": "Everyday shopping, local products and a fine choice of wines.", "fr": "Les courses du quotidien, produits locaux et un beau choix de vins."}'::jsonb, '2027-03-18', '2027-10-15', '{"1": [["08:00", "13:00"], ["15:30", "20:00"]], "2": [["08:00", "13:00"], ["15:30", "20:00"]], "3": [["08:00", "13:00"], ["15:30", "20:00"]], "4": [["08:00", "13:00"], ["15:30", "20:00"]], "5": [["08:00", "13:00"], ["15:30", "20:00"]], "6": [["08:00", "13:00"], ["15:30", "20:00"]], "7": [["08:00", "13:00"], ["15:30", "20:00"]]}'::jsonb, '{"it": "Luglio e agosto: orario continuato 08:00 – 20:00", "de": "Juli und August: durchgehend 08:00 – 20:00", "nl": "Juli en augustus: doorlopend 08:00 – 20:00", "en": "July and August: open all day 08:00 – 20:00", "fr": "Juillet et août : non-stop 08:00 – 20:00"}'::jsonb, 'img/market_hero.jpg', '["img/market.jpg"]'::jsonb, '{"it": "All’ingresso del campeggio", "de": "Am Eingang des Campingplatzes", "nl": "Bij de ingang van de camping", "en": "At the campsite entrance", "fr": "À l’entrée du camping"}'::jsonb, 1, '{"aisles": true}'::jsonb, '{"enabled": false}'::jsonb);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'menu', '{"it": "Antipasti", "de": "Vorspeisen", "nl": "Voorgerechten", "en": "Starters", "fr": "Entrées"}'::jsonb, '{}'::jsonb, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=1), '{"it": "Crudo e melone", "de": "Rohschinken und Melone", "nl": "Rauwe ham en meloen", "en": "Cured ham and melon", "fr": "Jambon cru et melon"}'::jsonb, '{"it": "Prosciutto crudo stagionato e melone dell’orto", "de": "Gereifter Rohschinken und Melone aus dem Garten", "nl": "Gerijpte rauwe ham met meloen uit de moestuin", "en": "Aged cured ham and garden melon", "fr": "Jambon cru affiné et melon du potager"}'::jsonb, 12, '{}', false, false, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=1), '{"it": "Sarde fritte", "de": "Frittierte Sardinen", "nl": "Gefrituurde sardines", "en": "Fried sardines", "fr": "Sardines frites"}'::jsonb, '{"it": "Con limone e maionese fatta in casa", "de": "Mit Zitrone und hausgemachter Mayonnaise", "nl": "Met citroen en huisgemaakte mayonaise", "en": "With lemon and homemade mayonnaise", "fr": "Avec citron et mayonnaise maison"}'::jsonb, 10, '{4,1,3}', true, true, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=1), '{"it": "Bruschetta", "de": "Bruschetta", "nl": "Bruschetta", "en": "Bruschetta", "fr": "Bruschetta"}'::jsonb, '{"it": "Pomodoro fresco, basilico e olio extravergine", "de": "Frische Tomaten, Basilikum und natives Olivenöl extra", "nl": "Verse tomaat, basilicum en extra vergine olijfolie", "en": "Fresh tomato, basil and extra virgin olive oil", "fr": "Tomate fraîche, basilic et huile d’olive vierge extra"}'::jsonb, 9, '{1}', false, true, 2);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=1), '{"it": "Pesce di lago", "de": "Fisch aus dem See", "nl": "Vis uit het meer", "en": "Lake fish", "fr": "Poisson du lac"}'::jsonb, '{"it": "Il pescato del Lago Maggiore, come lo fa la cucina oggi", "de": "Fisch aus dem Lago Maggiore, so wie ihn die Küche heute zubereitet", "nl": "Vis uit het Lago Maggiore, zoals de keuken hem vandaag bereidt", "en": "Fish from Lake Maggiore, the way the kitchen makes it today", "fr": "Le poisson du lac Majeur, préparé comme la cuisine l’entend aujourd’hui"}'::jsonb, 13, '{4}', true, false, 3);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'menu', '{"it": "Primi", "de": "Erste Gänge", "nl": "Pasta & risotto", "en": "First courses", "fr": "Premiers plats"}'::jsonb, '{}'::jsonb, 2);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=2), '{"it": "Penne all’ortolana", "de": "Penne mit Gemüse", "nl": "Penne met groenten", "en": "Penne with vegetables", "fr": "Penne aux légumes"}'::jsonb, '{"it": "Verdure di stagione", "de": "Saisongemüse", "nl": "Seizoensgroenten", "en": "Seasonal vegetables", "fr": "Légumes de saison"}'::jsonb, 13, '{1,9}', false, true, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=2), '{"it": "Risotto asparagi e gamberi", "de": "Risotto mit Spargel und Garnelen", "nl": "Risotto met asperges en garnalen", "en": "Asparagus and prawn risotto", "fr": "Risotto asperges et crevettes"}'::jsonb, '{"it": "Mantecato al burro", "de": "Mit Butter verfeinert", "nl": "Romig afgewerkt met boter", "en": "Finished with butter", "fr": "Lié au beurre"}'::jsonb, 16, '{2,7}', true, true, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=2), '{"it": "Gnocchi cacio e pepe", "de": "Gnocchi cacio e pepe", "nl": "Gnocchi cacio e pepe", "en": "Gnocchi cacio e pepe", "fr": "Gnocchi cacio e pepe"}'::jsonb, '{"it": "Pecorino e pepe nero", "de": "Pecorino und schwarzer Pfeffer", "nl": "Pecorino en zwarte peper", "en": "Pecorino and black pepper", "fr": "Pecorino et poivre noir"}'::jsonb, 14, '{1,7,3}', true, true, 2);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=2), '{"it": "Spaghetti frutti di mare", "de": "Spaghetti mit Meeresfrüchten", "nl": "Spaghetti met zeevruchten", "en": "Seafood spaghetti", "fr": "Spaghetti aux fruits de mer"}'::jsonb, '{"it": "Cozze, vongole, gamberi", "de": "Miesmuscheln, Venusmuscheln, Garnelen", "nl": "Mosselen, venusschelpen, garnalen", "en": "Mussels, clams, prawns", "fr": "Moules, palourdes, crevettes"}'::jsonb, 18, '{1,2,14}', true, true, 3);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=2), '{"it": "Lasagne alla bolognese", "de": "Lasagne Bolognese", "nl": "Lasagne bolognese", "en": "Lasagne bolognese", "fr": "Lasagnes à la bolognaise"}'::jsonb, '{"it": "La ricetta della casa", "de": "Das Rezept des Hauses", "nl": "Het recept van het huis", "en": "Our house recipe", "fr": "La recette de la maison"}'::jsonb, 13, '{1,3,7,9}', true, true, 4);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=2), '{"it": "Spaghetti carbonara", "de": "Spaghetti carbonara", "nl": "Spaghetti carbonara", "en": "Spaghetti carbonara", "fr": "Spaghetti carbonara"}'::jsonb, '{"it": "Guanciale, uovo, pecorino", "de": "Guanciale, Ei, Pecorino", "nl": "Guanciale, ei, pecorino", "en": "Guanciale, egg, pecorino", "fr": "Guanciale, œuf, pecorino"}'::jsonb, 12, '{1,3,7}', false, true, 5);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'menu', '{"it": "Pizze", "de": "Pizzen", "nl": "Pizza''s", "en": "Pizzas", "fr": "Pizzas"}'::jsonb, '{"it": "Pizza senza glutine disponibile · Ogni ingrediente extra € 1", "de": "Glutenfreie Pizza erhältlich · Jede Extra-Zutat € 1", "nl": "Glutenvrije pizza verkrijgbaar · Elk extra ingrediënt € 1", "en": "Gluten-free pizza available · Each extra topping € 1", "fr": "Pizza sans gluten disponible · Chaque ingrédient en plus 1 €"}'::jsonb, 3);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=3), '{"it": "Margherita", "de": "Margherita", "nl": "Margherita", "en": "Margherita", "fr": "Margherita"}'::jsonb, '{"it": "Pomodoro, mozzarella, basilico", "de": "Tomate, Mozzarella, Basilikum", "nl": "Tomaat, mozzarella, basilicum", "en": "Tomato, mozzarella, basil", "fr": "Tomate, mozzarella, basilic"}'::jsonb, 8, '{1,7}', false, true, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=3), '{"it": "Diavola", "de": "Diavola", "nl": "Diavola", "en": "Diavola", "fr": "Diavola"}'::jsonb, '{"it": "Pomodoro, mozzarella, salame piccante", "de": "Tomate, Mozzarella, scharfe Salami", "nl": "Tomaat, mozzarella, pittige salami", "en": "Tomato, mozzarella, spicy salami", "fr": "Tomate, mozzarella, salami piquant"}'::jsonb, 10, '{1,7}', false, true, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=3), '{"it": "Prosciutto e funghi", "de": "Prosciutto e funghi", "nl": "Prosciutto e funghi", "en": "Prosciutto e funghi", "fr": "Prosciutto e funghi"}'::jsonb, '{"it": "Pomodoro, mozzarella, cotto, funghi", "de": "Tomate, Mozzarella, Kochschinken, Pilze", "nl": "Tomaat, mozzarella, ham, champignons", "en": "Tomato, mozzarella, ham, mushrooms", "fr": "Tomate, mozzarella, jambon, champignons"}'::jsonb, 10, '{1,7}', false, true, 2);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=3), '{"it": "Bufalina", "de": "Bufalina", "nl": "Bufalina", "en": "Bufalina", "fr": "Bufalina"}'::jsonb, '{"it": "Pomodoro, bufala, pomodorini, basilico", "de": "Tomate, Büffelmozzarella, Kirschtomaten, Basilikum", "nl": "Tomaat, buffelmozzarella, kerstomaatjes, basilicum", "en": "Tomato, buffalo mozzarella, cherry tomatoes, basil", "fr": "Tomate, mozzarella di bufala, tomates cerises, basilic"}'::jsonb, 11, '{1,7}', false, true, 3);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=3), '{"it": "Ossolana", "de": "Ossolana", "nl": "Ossolana", "en": "Ossolana", "fr": "Ossolana"}'::jsonb, '{"it": "Specialità della casa con prodotti ossolani", "de": "Spezialität des Hauses mit Produkten aus dem Ossolatal", "nl": "Specialiteit van het huis met producten uit de Ossola", "en": "House speciality with products from the Ossola valley", "fr": "Spécialité de la maison aux produits de l’Ossola"}'::jsonb, 13, '{1,7}', false, true, 4);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=3), '{"it": "Salsiccia e friarielli", "de": "Salsiccia e friarielli", "nl": "Salsiccia e friarielli", "en": "Salsiccia e friarielli", "fr": "Salsiccia e friarielli"}'::jsonb, '{"it": "Mozzarella, salsiccia, friarielli", "de": "Mozzarella, Salsiccia, Friarielli (Stängelkohl)", "nl": "Mozzarella, worst, friarielli (raapstelen)", "en": "Mozzarella, sausage, friarielli greens", "fr": "Mozzarella, saucisse, friarielli"}'::jsonb, 13, '{1,7}', false, true, 5);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'menu', '{"it": "Secondi", "de": "Hauptgerichte", "nl": "Hoofdgerechten", "en": "Main courses", "fr": "Plats"}'::jsonb, '{}'::jsonb, 4);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=4), '{"it": "Tagliata", "de": "Tagliata (Rindersteak in Scheiben)", "nl": "Tagliata (gesneden biefstuk)", "en": "Tagliata (sliced steak)", "fr": "Tagliata (bœuf tranché)"}'::jsonb, '{"it": "Di manzo, rucola e grana", "de": "Vom Rind, mit Rucola und Grana", "nl": "Van rund, met rucola en grana", "en": "Beef with rocket and grana cheese", "fr": "De bœuf, roquette et grana"}'::jsonb, 20, '{7}', false, true, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=4), '{"it": "Branzino", "de": "Wolfsbarsch", "nl": "Zeebaars", "en": "Sea bass", "fr": "Bar"}'::jsonb, '{"it": "Alla griglia con verdure", "de": "Vom Grill mit Gemüse", "nl": "Gegrild met groenten", "en": "Grilled, with vegetables", "fr": "Grillé, avec légumes"}'::jsonb, 18, '{4}', false, true, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=4), '{"it": "Cheeseburger di manzo", "de": "Rindfleisch-Cheeseburger", "nl": "Runder-cheeseburger", "en": "Beef cheeseburger", "fr": "Cheeseburger de bœuf"}'::jsonb, '{"it": "Con patatine", "de": "Mit Pommes frites", "nl": "Met friet", "en": "With fries", "fr": "Avec frites"}'::jsonb, 16, '{1,7,11,10}', true, true, 2);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'menu', '{"it": "Dolci", "de": "Desserts", "nl": "Desserts", "en": "Desserts", "fr": "Desserts"}'::jsonb, '{}'::jsonb, 5);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=5), '{"it": "Tiramisù", "de": "Tiramisù", "nl": "Tiramisù", "en": "Tiramisù", "fr": "Tiramisù"}'::jsonb, '{"it": "Fatto in casa", "de": "Hausgemacht", "nl": "Huisgemaakt", "en": "Homemade", "fr": "Fait maison"}'::jsonb, 5, '{1,3,7}', false, true, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=5), '{"it": "Panna cotta", "de": "Panna cotta", "nl": "Panna cotta", "en": "Panna cotta", "fr": "Panna cotta"}'::jsonb, '{"it": "Cioccolato, caramello o fragola", "de": "Schokolade, Karamell oder Erdbeere", "nl": "Chocolade, karamel of aardbei", "en": "Chocolate, caramel or strawberry", "fr": "Chocolat, caramel ou fraise"}'::jsonb, 5, '{7}', false, true, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='rest' and kind='menu' and sort=5), '{"it": "Sgroppino", "de": "Sgroppino", "nl": "Sgroppino", "en": "Sgroppino", "fr": "Sgroppino"}'::jsonb, '{"it": "Sorbetto al limone, vodka, prosecco", "de": "Zitronensorbet, Wodka, Prosecco", "nl": "Citroensorbet, wodka, prosecco", "en": "Lemon sorbet, vodka, prosecco", "fr": "Sorbet citron, vodka, prosecco"}'::jsonb, 7, '{7,12}', false, false, 2);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'menu', '{"it": "Antipasti", "de": "Vorspeisen", "nl": "Voorgerechten", "en": "Starters", "fr": "Entrées"}'::jsonb, '{}'::jsonb, 6);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='river' and kind='menu' and sort=6), '{"it": "Carpaccio di lago", "de": "Seefisch-Carpaccio", "nl": "Carpaccio van meervis", "en": "Lake fish carpaccio", "fr": "Carpaccio de poisson du lac"}'::jsonb, '{"it": "Coregone marinato, agrumi e finocchietto", "de": "Marinierte Renke, Zitrusfrüchte und wilder Fenchel", "nl": "Gemarineerde marene, citrus en venkel", "en": "Marinated whitefish, citrus and wild fennel", "fr": "Corégone mariné, agrumes et fenouil sauvage"}'::jsonb, 16, '{4}', false, false, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='river' and kind='menu' and sort=6), '{"it": "Vitello tonnato", "de": "Vitello tonnato", "nl": "Vitello tonnato", "en": "Vitello tonnato", "fr": "Vitello tonnato"}'::jsonb, '{"it": "La ricetta piemontese, servita tiepida", "de": "Nach piemontesischem Rezept, lauwarm serviert", "nl": "Het Piëmontese recept, lauw geserveerd", "en": "The Piedmont recipe, served lukewarm", "fr": "La recette piémontaise, servie tiède"}'::jsonb, 15, '{3,4,10}', false, false, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='river' and kind='menu' and sort=6), '{"it": "Selezione di formaggi ossolani", "de": "Auswahl an Käse aus dem Ossolatal", "nl": "Selectie kazen uit de Ossola", "en": "Selection of Ossola cheeses", "fr": "Sélection de fromages de l’Ossola"}'::jsonb, '{"it": "Con mostarde e pane della casa", "de": "Mit Mostarda und hausgemachtem Brot", "nl": "Met mostarda en huisgebakken brood", "en": "With mostarda and house bread", "fr": "Avec mostarda et pain maison"}'::jsonb, 14, '{1,7,12}', false, false, 2);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'menu', '{"it": "Primi", "de": "Erste Gänge", "nl": "Pasta & risotto", "en": "First courses", "fr": "Premiers plats"}'::jsonb, '{}'::jsonb, 7);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='river' and kind='menu' and sort=7), '{"it": "Plin al Bettelmatt", "de": "Plin al Bettelmatt", "nl": "Plin al Bettelmatt", "en": "Plin al Bettelmatt", "fr": "Plin al Bettelmatt"}'::jsonb, '{"it": "Ravioli piemontesi, burro di montagna", "de": "Piemontesische Ravioli, Bergbutter", "nl": "Piëmontese ravioli, bergboter", "en": "Piedmont ravioli, mountain butter", "fr": "Raviolis piémontais, beurre de montagne"}'::jsonb, 17, '{1,3,7}', false, false, 0);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'menu', '{"it": "Secondi", "de": "Hauptgerichte", "nl": "Hoofdgerechten", "en": "Main courses", "fr": "Plats"}'::jsonb, '{}'::jsonb, 8);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='river' and kind='menu' and sort=8), '{"it": "Filetto di persico", "de": "Barschfilet", "nl": "Baarsfilet", "en": "Perch fillet", "fr": "Filet de perche"}'::jsonb, '{"it": "Burro e salvia, verdure dell’orto", "de": "Butter und Salbei, Gemüse aus dem Garten", "nl": "Boter en salie, groenten uit de moestuin", "en": "Butter and sage, garden vegetables", "fr": "Beurre et sauge, légumes du potager"}'::jsonb, 19, '{4,7}', false, false, 0);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'menu', '{"it": "Dolci", "de": "Desserts", "nl": "Desserts", "en": "Desserts", "fr": "Desserts"}'::jsonb, '{}'::jsonb, 9);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='river' and kind='menu' and sort=9), '{"it": "Tiramisù", "de": "Tiramisù", "nl": "Tiramisù", "en": "Tiramisù", "fr": "Tiramisù"}'::jsonb, '{"it": "Fatto in casa", "de": "Hausgemacht", "nl": "Huisgemaakt", "en": "Homemade", "fr": "Fait maison"}'::jsonb, 6, '{1,3,7}', false, false, 0);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('pool', 'menu', '{"it": "Aperitivi", "de": "Aperitifs", "nl": "Aperitieven", "en": "Aperitifs", "fr": "Apéritifs"}'::jsonb, '{}'::jsonb, 10);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=10), '{"it": "Aperol spritz", "de": "Aperol spritz", "nl": "Aperol spritz", "en": "Aperol spritz", "fr": "Aperol spritz"}'::jsonb, '{"it": "Aperol, prosecco, soda", "de": "Aperol, Prosecco, Soda", "nl": "Aperol, prosecco, soda", "en": "Aperol, prosecco, soda", "fr": "Aperol, prosecco, soda"}'::jsonb, 6.5, '{12}', false, false, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=10), '{"it": "Hugo spritz", "de": "Hugo spritz", "nl": "Hugo spritz", "en": "Hugo spritz", "fr": "Hugo spritz"}'::jsonb, '{"it": "Sambuco, menta, prosecco", "de": "Holunder, Minze, Prosecco", "nl": "Vlierbloesem, munt, prosecco", "en": "Elderflower, mint, prosecco", "fr": "Sureau, menthe, prosecco"}'::jsonb, 6.5, '{12}', false, false, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=10), '{"it": "Limoncino spritz", "de": "Limoncino spritz", "nl": "Limoncino spritz", "en": "Limoncino spritz", "fr": "Limoncino spritz"}'::jsonb, '{"it": "Il limoncino della casa con prosecco", "de": "Hausgemachter Limoncino mit Prosecco", "nl": "Huisgemaakte limoncino met prosecco", "en": "House limoncino with prosecco", "fr": "Limoncino maison et prosecco"}'::jsonb, 6.5, '{12}', false, false, 2);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=10), '{"it": "Virgin spritz", "de": "Virgin spritz", "nl": "Virgin spritz", "en": "Virgin spritz", "fr": "Virgin spritz"}'::jsonb, '{"it": "Analcolico, per tutti", "de": "Alkoholfrei, für alle", "nl": "Alcoholvrij, voor iedereen", "en": "Alcohol-free, for everyone", "fr": "Sans alcool, pour tous"}'::jsonb, 6.5, '{}', false, false, 3);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('pool', 'menu', '{"it": "Gelati", "de": "Eis", "nl": "IJs", "en": "Ice cream", "fr": "Glaces"}'::jsonb, '{}'::jsonb, 11);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=11), '{"it": "Coppa gelato 3 gusti", "de": "Eisbecher, 3 Sorten", "nl": "IJscoupe, 3 smaken", "en": "Ice cream, 3 scoops", "fr": "Coupe de glace, 3 parfums"}'::jsonb, '{"it": "Cioccolato, crema, pistacchio e altri", "de": "Schokolade, Vanille, Pistazie und mehr", "nl": "Chocolade, room, pistache en meer", "en": "Chocolate, custard, pistachio and more", "fr": "Chocolat, crème, pistache et autres"}'::jsonb, 6, '{7,8}', false, false, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=11), '{"it": "Coppa Conca d’Oro", "de": "Coppa Conca d’Oro", "nl": "Coppa Conca d’Oro", "en": "Coppa Conca d’Oro", "fr": "Coppa Conca d’Oro"}'::jsonb, '{"it": "La coppa della casa", "de": "Der Eisbecher des Hauses", "nl": "De ijscoupe van het huis", "en": "Our house sundae", "fr": "La coupe de la maison"}'::jsonb, 8, '{7,8}', false, false, 1);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=11), '{"it": "Affogato al caffè", "de": "Affogato (Eis mit Espresso)", "nl": "Affogato (ijs met espresso)", "en": "Affogato (ice cream with espresso)", "fr": "Affogato (glace et expresso)"}'::jsonb, '{"it": "Gelato alla crema ed espresso", "de": "Vanilleeis mit Espresso", "nl": "Roomijs met espresso", "en": "Custard ice cream and espresso", "fr": "Glace à la crème et expresso"}'::jsonb, 8, '{3,7}', false, false, 2);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('pool', 'menu', '{"it": "Snack", "de": "Snacks", "nl": "Snacks", "en": "Snacks", "fr": "Snacks"}'::jsonb, '{}'::jsonb, 12);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=12), '{"it": "Toast prosciutto e formaggio", "de": "Toast mit Schinken und Käse", "nl": "Tosti ham-kaas", "en": "Ham and cheese toastie", "fr": "Croque jambon-fromage"}'::jsonb, '{"it": "Caldo, con patatine", "de": "Warm, mit Pommes frites", "nl": "Warm, met friet", "en": "Hot, with fries", "fr": "Chaud, avec frites"}'::jsonb, 6, '{1,7}', false, false, 0);
+insert into public.menu_items (section_id, name, description, price, allergens, frozen, takeaway, sort) values ((select id from public.menu_sections where venue='pool' and kind='menu' and sort=12), '{"it": "Patatine fritte", "de": "Pommes frites", "nl": "Friet", "en": "Fries", "fr": "Frites"}'::jsonb, '{"it": "Porzione", "de": "Portion", "nl": "Portie", "en": "Portion", "fr": "Portion"}'::jsonb, 5, '{}', false, false, 1);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'wine', '{"it": "Bollicine", "de": "Schaumweine", "nl": "Mousserende wijnen", "en": "Sparkling", "fr": "Bulles"}'::jsonb, '{}'::jsonb, 13);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=13), '{"it": "Franciacorta Brut", "de": "Franciacorta Brut", "nl": "Franciacorta Brut", "en": "Franciacorta Brut", "fr": "Franciacorta Brut"}'::jsonb, '{"it": "Lombardia · Chardonnay, Pinot nero", "de": "Lombardia · Chardonnay, Pinot nero", "nl": "Lombardia · Chardonnay, Pinot nero", "en": "Lombardia · Chardonnay, Pinot nero", "fr": "Lombardia · Chardonnay, Pinot nero"}'::jsonb, 38, null, '{12}', 0);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=13), '{"it": "Prosecco Superiore DOCG", "de": "Prosecco Superiore DOCG", "nl": "Prosecco Superiore DOCG", "en": "Prosecco Superiore DOCG", "fr": "Prosecco Superiore DOCG"}'::jsonb, '{"it": "Veneto · Glera", "de": "Veneto · Glera", "nl": "Veneto · Glera", "en": "Veneto · Glera", "fr": "Veneto · Glera"}'::jsonb, 26, 6, '{12}', 1);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'wine', '{"it": "Bianchi", "de": "Weißweine", "nl": "Witte wijnen", "en": "White wines", "fr": "Vins blancs"}'::jsonb, '{}'::jsonb, 14);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=14), '{"it": "Erbaluce di Caluso", "de": "Erbaluce di Caluso", "nl": "Erbaluce di Caluso", "en": "Erbaluce di Caluso", "fr": "Erbaluce di Caluso"}'::jsonb, '{"it": "Piemonte · Erbaluce", "de": "Piemonte · Erbaluce", "nl": "Piemonte · Erbaluce", "en": "Piemonte · Erbaluce", "fr": "Piemonte · Erbaluce"}'::jsonb, 24, 5, '{12}', 0);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=14), '{"it": "Roero Arneis", "de": "Roero Arneis", "nl": "Roero Arneis", "en": "Roero Arneis", "fr": "Roero Arneis"}'::jsonb, '{"it": "Piemonte · Arneis", "de": "Piemonte · Arneis", "nl": "Piemonte · Arneis", "en": "Piemonte · Arneis", "fr": "Piemonte · Arneis"}'::jsonb, 25, 5, '{12}', 1);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=14), '{"it": "Gewürztraminer", "de": "Gewürztraminer", "nl": "Gewürztraminer", "en": "Gewürztraminer", "fr": "Gewürztraminer"}'::jsonb, '{"it": "Alto Adige", "de": "Alto Adige", "nl": "Alto Adige", "en": "Alto Adige", "fr": "Alto Adige"}'::jsonb, 30, null, '{12}', 2);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('rest', 'wine', '{"it": "Rossi", "de": "Rotweine", "nl": "Rode wijnen", "en": "Red wines", "fr": "Vins rouges"}'::jsonb, '{}'::jsonb, 15);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=15), '{"it": "Prünent", "de": "Prünent", "nl": "Prünent", "en": "Prünent", "fr": "Prünent"}'::jsonb, '{"it": "Ossola · Nebbiolo", "de": "Ossola · Nebbiolo", "nl": "Ossola · Nebbiolo", "en": "Ossola · Nebbiolo", "fr": "Ossola · Nebbiolo"}'::jsonb, 36, null, '{12}', 0);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=15), '{"it": "Barbera d’Asti", "de": "Barbera d’Asti", "nl": "Barbera d’Asti", "en": "Barbera d’Asti", "fr": "Barbera d’Asti"}'::jsonb, '{"it": "Piemonte · Barbera", "de": "Piemonte · Barbera", "nl": "Piemonte · Barbera", "en": "Piemonte · Barbera", "fr": "Piemonte · Barbera"}'::jsonb, 24, 5, '{12}', 1);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='rest' and kind='wine' and sort=15), '{"it": "Nebbiolo Langhe", "de": "Nebbiolo Langhe", "nl": "Nebbiolo Langhe", "en": "Nebbiolo Langhe", "fr": "Nebbiolo Langhe"}'::jsonb, '{"it": "Piemonte · Nebbiolo", "de": "Piemonte · Nebbiolo", "nl": "Piemonte · Nebbiolo", "en": "Piemonte · Nebbiolo", "fr": "Piemonte · Nebbiolo"}'::jsonb, 32, 6, '{12}', 2);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'wine', '{"it": "Bollicine", "de": "Schaumweine", "nl": "Mousserende wijnen", "en": "Sparkling", "fr": "Bulles"}'::jsonb, '{}'::jsonb, 16);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='river' and kind='wine' and sort=16), '{"it": "Alta Langa Brut", "de": "Alta Langa Brut", "nl": "Alta Langa Brut", "en": "Alta Langa Brut", "fr": "Alta Langa Brut"}'::jsonb, '{"it": "Piemonte · Pinot nero", "de": "Piemonte · Pinot nero", "nl": "Piemonte · Pinot nero", "en": "Piemonte · Pinot nero", "fr": "Piemonte · Pinot nero"}'::jsonb, 42, null, '{12}', 0);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'wine', '{"it": "Bianchi", "de": "Weißweine", "nl": "Witte wijnen", "en": "White wines", "fr": "Vins blancs"}'::jsonb, '{}'::jsonb, 17);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='river' and kind='wine' and sort=17), '{"it": "Erbaluce di Caluso", "de": "Erbaluce di Caluso", "nl": "Erbaluce di Caluso", "en": "Erbaluce di Caluso", "fr": "Erbaluce di Caluso"}'::jsonb, '{"it": "Piemonte · Erbaluce", "de": "Piemonte · Erbaluce", "nl": "Piemonte · Erbaluce", "en": "Piemonte · Erbaluce", "fr": "Piemonte · Erbaluce"}'::jsonb, 24, 5, '{12}', 0);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('river', 'wine', '{"it": "Rossi", "de": "Rotweine", "nl": "Rode wijnen", "en": "Red wines", "fr": "Vins rouges"}'::jsonb, '{}'::jsonb, 18);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='river' and kind='wine' and sort=18), '{"it": "Prünent", "de": "Prünent", "nl": "Prünent", "en": "Prünent", "fr": "Prünent"}'::jsonb, '{"it": "Ossola · Nebbiolo", "de": "Ossola · Nebbiolo", "nl": "Ossola · Nebbiolo", "en": "Ossola · Nebbiolo", "fr": "Ossola · Nebbiolo"}'::jsonb, 36, null, '{12}', 0);
+insert into public.menu_items (section_id, name, description, price, price_glass, allergens, sort) values ((select id from public.menu_sections where venue='river' and kind='wine' and sort=18), '{"it": "Nebbiolo Langhe", "de": "Nebbiolo Langhe", "nl": "Nebbiolo Langhe", "en": "Nebbiolo Langhe", "fr": "Nebbiolo Langhe"}'::jsonb, '{"it": "Piemonte · Nebbiolo", "de": "Piemonte · Nebbiolo", "nl": "Piemonte · Nebbiolo", "en": "Piemonte · Nebbiolo", "fr": "Piemonte · Nebbiolo"}'::jsonb, 32, 6, '{12}', 1);
+insert into public.menu_sections (venue, kind, name, note, sort) values ('market', 'aisle', '{"it": "Corsie", "de": "Gänge", "nl": "Gangpaden", "en": "Aisles", "fr": "Rayons"}'::jsonb, '{}'::jsonb, 19);
+insert into public.menu_items (section_id, name, description, sort) values ((select id from public.menu_sections where venue='market' and kind='aisle' and sort=19), '{"it": "Pane e colazione", "de": "Brot und Frühstück", "nl": "Brood en ontbijt", "en": "Bread and breakfast", "fr": "Pain et petit-déjeuner"}'::jsonb, '{"it": "Pane fresco ogni mattina, brioche, latte", "de": "Jeden Morgen frisches Brot, Croissants, Milch", "nl": "Elke ochtend vers brood, croissants, melk", "en": "Fresh bread every morning, croissants, milk", "fr": "Pain frais chaque matin, viennoiseries, lait"}'::jsonb, 0);
+insert into public.menu_items (section_id, name, description, sort) values ((select id from public.menu_sections where venue='market' and kind='aisle' and sort=19), '{"it": "Frutta e verdura", "de": "Obst und Gemüse", "nl": "Groente en fruit", "en": "Fruit and vegetables", "fr": "Fruits et légumes"}'::jsonb, '{"it": "Fresca, anche dell’Ossola", "de": "Frisch, auch aus dem Ossolatal", "nl": "Vers, ook uit de Ossola", "en": "Fresh, some from the Ossola valley", "fr": "Frais, aussi de l’Ossola"}'::jsonb, 1);
+insert into public.menu_items (section_id, name, description, sort) values ((select id from public.menu_sections where venue='market' and kind='aisle' and sort=19), '{"it": "Salumi e formaggi", "de": "Wurst und Käse", "nl": "Vleeswaren en kaas", "en": "Cold cuts and cheese", "fr": "Charcuterie et fromages"}'::jsonb, '{"it": "Al banco, tagliati al momento", "de": "An der Theke, frisch aufgeschnitten", "nl": "Aan de toonbank, vers gesneden", "en": "At the counter, freshly sliced", "fr": "Au comptoir, tranchés à la demande"}'::jsonb, 2);
+insert into public.menu_items (section_id, name, description, sort) values ((select id from public.menu_sections where venue='market' and kind='aisle' and sort=19), '{"it": "Vini e birre", "de": "Wein und Bier", "nl": "Wijn en bier", "en": "Wine and beer", "fr": "Vins et bières"}'::jsonb, '{"it": "Etichette locali e bollicine", "de": "Lokale Weine und Schaumweine", "nl": "Lokale wijnen en bubbels", "en": "Local labels and sparkling wines", "fr": "Vins locaux et bulles"}'::jsonb, 3);
+insert into public.menu_items (section_id, name, description, sort) values ((select id from public.menu_sections where venue='market' and kind='aisle' and sort=19), '{"it": "Dispensa", "de": "Vorratsregal", "nl": "Voorraadkast", "en": "Pantry", "fr": "Épicerie"}'::jsonb, '{"it": "Pasta, conserve, snack", "de": "Nudeln, Konserven, Snacks", "nl": "Pasta, conserven, snacks", "en": "Pasta, preserves, snacks", "fr": "Pâtes, conserves, snacks"}'::jsonb, 4);
+insert into public.menu_items (section_id, name, description, sort) values ((select id from public.menu_sections where venue='market' and kind='aisle' and sort=19), '{"it": "Campeggio e casa", "de": "Camping und Haushalt", "nl": "Kamperen en huishouden", "en": "Camping and household", "fr": "Camping et maison"}'::jsonb, '{"it": "Gas, ghiaccio, detersivi, creme solari", "de": "Gas, Eis, Reinigungsmittel, Sonnencreme", "nl": "Gas, ijs, schoonmaakmiddelen, zonnebrand", "en": "Gas, ice, detergents, sun cream", "fr": "Gaz, glace, détergents, crèmes solaires"}'::jsonb, 5);
+insert into public.specials (venue, name, price_text, sort) values ('rest', '{"it": "Risotto al Bettelmatt e mirtilli", "de": "Risotto mit Bettelmatt-Käse und Heidelbeeren", "nl": "Risotto met Bettelmatt-kaas en bosbessen", "en": "Bettelmatt cheese and blueberry risotto", "fr": "Risotto au Bettelmatt et myrtilles"}'::jsonb, '16', 0);
+insert into public.specials (venue, name, price_text, sort) values ('rest', '{"it": "Filetto di persico in burro e salvia", "de": "Barschfilet in Salbeibutter", "nl": "Baarsfilet in salieboter", "en": "Perch fillet in butter and sage", "fr": "Filet de perche au beurre et à la sauge"}'::jsonb, '19', 1);
+insert into public.specials (venue, name, price_text, sort) values ('rest', '{"it": "Pizza Ossolana con violino di capra", "de": "Pizza Ossolana mit Ziegenschinken", "nl": "Pizza Ossolana met geitenham", "en": "Pizza Ossolana with cured goat ham", "fr": "Pizza Ossolana au jambon de chèvre"}'::jsonb, '14', 2);
+insert into public.specials (venue, name, price_text, sort) values ('river', '{"it": "Tartare di trota del Toce, mela verde", "de": "Forellentatar aus dem Toce, grüner Apfel", "nl": "Tartaar van forel uit de Toce, groene appel", "en": "Toce trout tartare, green apple", "fr": "Tartare de truite du Toce, pomme verte"}'::jsonb, '18', 3);
+insert into public.specials (venue, name, price_text, sort) values ('river', '{"it": "Plin al Bettelmatt e burro di montagna", "de": "Plin mit Bettelmatt-Käse und Bergbutter", "nl": "Plin met Bettelmatt-kaas en bergboter", "en": "Plin pasta with Bettelmatt cheese and mountain butter", "fr": "Plin au Bettelmatt et beurre de montagne"}'::jsonb, '17', 4);
+insert into public.events (venue, day, time, title, note, bookable) values ('river', '2027-06-18', '19:00', '{"it": "Degustazione vini del Piemonte", "de": "Weinprobe: Weine aus dem Piemont", "nl": "Wijnproeverij: wijnen uit Piëmont", "en": "Piedmont wine tasting", "fr": "Dégustation de vins du Piémont"}'::jsonb, '{"it": "Su prenotazione · € 35 a persona", "de": "Mit Reservierung · € 35 pro Person", "nl": "Op reservering · € 35 per persoon", "en": "Booking required · € 35 per person", "fr": "Sur réservation · 35 € par personne"}'::jsonb, true);
+insert into public.events (venue, day, time, title, note, bookable) values ('rest', '2027-06-19', '21:00', '{"it": "Musica live in terrazza", "de": "Live-Musik auf der Terrasse", "nl": "Livemuziek op het terras", "en": "Live music on the terrace", "fr": "Musique live en terrasse"}'::jsonb, '{"it": "Ingresso libero", "de": "Eintritt frei", "nl": "Vrij entree", "en": "Free entry", "fr": "Entrée libre"}'::jsonb, false);
+insert into public.events (venue, day, time, title, note, bookable) values ('pool', '2027-06-20', '17:30', '{"it": "Aperitivo al tramonto", "de": "Aperitivo bei Sonnenuntergang", "nl": "Aperitivo bij zonsondergang", "en": "Sunset aperitivo", "fr": "Apéritif au coucher du soleil"}'::jsonb, '{"it": "Spritz & stuzzichini", "de": "Spritz & Häppchen", "nl": "Spritz & hapjes", "en": "Spritz & nibbles", "fr": "Spritz & amuse-bouches"}'::jsonb, false);
+insert into public.events (venue, day, time, title, note, bookable) values ('rest', '2027-06-23', '19:00', '{"it": "Serata pizza e birra artigianale", "de": "Pizza- und Craft-Beer-Abend", "nl": "Avond met pizza en speciaalbier", "en": "Pizza and craft beer night", "fr": "Soirée pizza et bière artisanale"}'::jsonb, '{"it": "Birre del territorio", "de": "Biere aus der Region", "nl": "Bieren uit de streek", "en": "Local beers", "fr": "Bières du terroir"}'::jsonb, true);
+insert into public.events (venue, day, time, title, note, bookable) values ('river', '2027-06-26', '19:30', '{"it": "Cena con il produttore", "de": "Abendessen mit dem Winzer", "nl": "Diner met de wijnmaker", "en": "Dinner with the winemaker", "fr": "Dîner avec le vigneron"}'::jsonb, '{"it": "Menu degustazione abbinato", "de": "Degustationsmenü mit Weinbegleitung", "nl": "Proeverijmenu met bijpassende wijnen", "en": "Tasting menu with wine pairing", "fr": "Menu dégustation avec accords"}'::jsonb, true);
+update public.settings set takeaway_note = '{"it": "Niente consegna: ritiri e paghi alla cassa del Mama’s Restaurant.", "de": "Keine Lieferung: Abholung und Bezahlung an der Kasse des Mama’s Restaurant.", "nl": "Geen bezorging: ophalen en betalen aan de kassa van Mama’s Restaurant.", "en": "No delivery: pick up and pay at the Mama’s Restaurant till.", "fr": "Pas de livraison : retrait et paiement à la caisse du Mama’s Restaurant."}'::jsonb, privacy = '{"owner": "[Ragione sociale della società]", "address": "[Indirizzo sede legale]", "vat": "[P. IVA]", "email": "info@mamasrestaurant.eu"}'::jsonb where id = 1;
+commit;

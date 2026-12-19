@@ -1,0 +1,647 @@
+import { html, render, nothing } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
+import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
+import { t, tr, setLang, getLang, detectLang, LANGS, allergenName, errorText, fmtDate } from './lib/i18n.js';
+import { ico, romeParts, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, inSeason } from './lib/util.js';
+import { loadContent, cachedContent, api, mine, addMine, dropOldMine } from './lib/api.js';
+
+// ------------------------------------------------------------------ stato
+const st = {
+  c: cachedContent(),
+  ta: null,                   // stato asporto
+  cart: loadCart(),
+  route: [],
+  query: {},
+  modal: null,
+  toast: '',
+  openDish: null,             // piatto con allergeni aperti
+  form: {},                   // dati inseriti dall'ospite (ricordati)
+  busy: false,
+  err: '',
+  order: null, booking: null, // pagine di stato
+  bk: { venue: null, day: null, service: null, time: null, people: 2, slots: null },
+  chip: {},
+};
+let audio = null;
+try { st.form = JSON.parse(localStorage.getItem('mamas_guest')) || {}; } catch (e) {}
+
+function loadCart() { try { return JSON.parse(sessionStorage.getItem('mamas_cart')) || {}; } catch (e) { return {}; } }
+function saveCart() { try { sessionStorage.setItem('mamas_cart', JSON.stringify(st.cart)); } catch (e) {} }
+function saveForm() { try { localStorage.setItem('mamas_guest', JSON.stringify({ name: st.form.name, pitch: st.form.pitch, phone: st.form.phone })); } catch (e) {} }
+
+const $app = document.getElementById('app');
+const go = h => { location.hash = h; };
+const V = id => st.c?.venues.find(v => v.id === id);
+const sectionsOf = (venue, kind) => (st.c?.sections || []).filter(s => s.venue === venue && s.kind === kind);
+const itemsOf = sid => (st.c?.items || []).filter(i => i.section_id === sid);
+const eventsOf = venue => (st.c?.events || []).filter(e => !venue || e.venue === venue);
+function toast(msg) { st.toast = msg; draw(); clearTimeout(toast.h); toast.h = setTimeout(() => { st.toast = ''; draw(); }, 3500); }
+function ensureAudio() {
+  try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) {}
+}
+
+// ------------------------------------------------------------------ pezzi comuni
+function langBtn(dark) {
+  return html`<button class="langbtn" @click=${() => { st.modal = 'lang'; draw(); }} aria-label="Language">${ico('globe', 18)} ${getLang()}</button>`;
+}
+function topbar(title, opts = {}) {
+  const back = opts.back ?? '#/';
+  return html`<div class="topbar" style=${opts.color ? `color:${opts.color}` : ''}>
+    ${back === false ? html`<span style="width:40px"></span>` : html`<button class="iconbtn" aria-label=${t('back')} @click=${() => (history.length > 1 && !opts.hard) ? history.back() : go(back)}>${ico(opts.close ? 'close' : 'back')}</button>`}
+    ${opts.logo ? html`<img src="img/logo_mamas_${opts.logo}.png" alt="MAMA'S" style="height:20px;width:auto">` : html`<div class="label">${title || ''}</div>`}
+    ${opts.noLang ? html`<span style="width:40px"></span>` : langBtn()}
+  </div>`;
+}
+function tabbar() {
+  const r = st.route[0] || '';
+  const n = Object.values(st.cart).reduce((a, b) => a + b, 0);
+  const tabs = [['', 'home', t('home')], ['locali', 'store', t('venues')], ['asporto', 'bag', t('tab_takeaway')], ['eventi', 'star', t('events')], ['mappa', 'map', t('map')]];
+  const on = k => (k === r) || (k === 'locali' && r === 'v') || (k === 'asporto' && (r === 'carrello' || r === 'ordine'));
+  return html`<div class="tabbar"><nav>${tabs.map(([k, i, l]) => html`
+    <a class="tab ${on(k) ? 'on' : ''}" href="#/${k}">${ico(i, 24)}${k === 'asporto' && n ? html`<span class="badge">${n}</span>` : nothing}<span>${l}</span></a>`)}</nav></div>`;
+}
+function langModal() {
+  const names = { de: 'Deutsch', nl: 'Nederlands', en: 'English', it: 'Italiano', fr: 'Français' };
+  return html`<div class="modal" @click=${e => { if (e.target === e.currentTarget) { st.modal = null; draw(); } }}>
+    <div class="box"><div class="label">Sprache · Taal · Language · Lingua · Langue</div>
+      <div class="opts">${LANGS.map(l => html`<button class=${l === getLang() ? 'on' : ''} @click=${() => { setLang(l); st.modal = null; draw(); }}>
+        <span>${names[l]}</span><span class="label">${l}</span></button>`)}</div></div></div>`;
+}
+function confirmModal() {
+  const m = st.modal;
+  return html`<div class="modal" @click=${e => { if (e.target === e.currentTarget) { st.modal = null; draw(); } }}>
+    <div class="box"><div style="font-weight:700;font-size:18px">${t('confirm_cancel')}</div>
+      <div class="opts"><button class="on" @click=${() => { st.modal = null; m.yes(); }}>${t('yes_cancel')}</button>
+      <button @click=${() => { st.modal = null; draw(); }}>${t('no_keep')}</button></div></div></div>`;
+}
+function statusPill(v, fg, bg) {
+  const s = venueStatus(v);
+  return html`<span class="pill" style="background:${fg};color:${bg}"><span class="dot" style="background:${s.open ? '#B8E07A' : 'var(--alert)'}"></span> ${s.open ? t('open_now') : t('closed_now')}</span>
+    <span class="pill" style="border:1.5px solid ${fg}">${s.label}</span>`;
+}
+function evCard(e) {
+  const d = e.day;
+  return html`<a class="ev" href="#/eventi">
+    <div class="d chalk"><span class="label">${fmtDay(d, { weekday: 'short' }).replace('.', '')}</span><span class="hand">${Number(d.slice(8))}</span><span class="label">${fmtDay(d, { month: 'short' }).replace('.', '')}</span></div>
+    <div class="b"><div class="t">${tr(e.title)}</div>
+      <div class="w"><span class="dot" style="background:${COL[e.venue]}"></span>${V(e.venue)?.name}${e.time ? ' · ' + e.time : ''}</div>
+      ${tr(e.note) ? html`<div class="small" style="font-size:12px">${tr(e.note)}</div>` : nothing}</div></a>`;
+}
+function allergenDots(it) {
+  if (!it.allergens?.length) return nothing;
+  return html`<div class="alls" aria-label=${t('allergens')}>${it.allergens.map(n => html`<span class="al" title=${allergenName(n)}>${n}</span>`)}</div>`;
+}
+function dishRow(it, opts = {}) {
+  const open = st.openDish === it.id;
+  return html`<div class="dish ${it.available ? '' : 'so'}" @click=${() => { st.openDish = open ? null : it.id; draw(); }}>
+    <div class="r"><div class="n">${tr(it.name)}${it.frozen ? '*' : ''}${it.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
+      <div class="p">${opts.wine ? money(it.price) : money(it.price)}</div></div>
+    ${tr(it.description) ? html`<div class="small d">${tr(it.description)}</div>` : nothing}
+    ${opts.wine && it.price_glass ? html`<div class="small" style="font-size:12px">${t('glass')} ${money(it.price_glass)}</div>` : nothing}
+    ${open ? html`<div class="alnames">${it.allergens?.length ? html`<b>${t('allergens')}:</b> ${it.allergens.map(n => allergenName(n)).join(', ')}` : t('no_allergens')}</div>` : allergenDots(it)}
+  </div>`;
+}
+function legend(hasFrozen = true) {
+  return html`<div class="legend"><b style="color:var(--ink)">${t('allergens')}.</b> ${t('allergen_note')} ${hasFrozen ? html`<br>${t('frozen_note')}` : nothing}
+    <div class="g">${Array.from({ length: 14 }, (_, i) => html`<span><span class="al">${i + 1}</span>${allergenName(i + 1)}</span>`)}</div></div>`;
+}
+
+// ------------------------------------------------------------------ HOME
+function home() {
+  const now = romeParts();
+  const vs = st.c.venues;
+  const evs = eventsOf().slice(0, 3);
+  const myList = mine();
+  return html`<div class="home">
+    <div class="hero-dark">
+      <div class="topbar"><img class="logo" src="img/logo_mamas_iv.png" alt="MAMA'S">${langBtn()}</div>
+      <div class="welcome">
+        <div class="meta">Camping Village Conca d'Oro</div>
+        <div class="hand">${t('welcome')}</div>
+        <p>${t('intro')}</p>
+      </div>
+      <div class="langpick"><div class="label">Sprache · Taal · Language · Lingua · Langue</div>
+        <div class="row">${LANGS.map(l => html`<button class=${l === getLang() ? 'on' : ''} @click=${() => { setLang(l); draw(); }}>${l.toUpperCase()}</button>`)}</div></div>
+    </div>
+    <div class="todaybar">
+      <div class="label" style="font-size:11px">${t('today')} · ${fmtDay(now.date)}</div>
+      <div class="grid">${vs.map(v => { const s = venueStatus(v); return html`<span><span class="dot" style="background:${v.color}"></span>${v.name.replace("Mama's ", '')} · <b>${s.label}</b></span>`; })}</div>
+    </div>
+    ${myList.length ? html`<div class="p20 mt16"><a class="btn btn-line" href="#/miei">${ico('bag')} ${t('mine')}</a></div>` : nothing}
+    <div class="sec">
+      <div class="sec-h"><h2>${t('our_places')}</h2><span class="hand">${t('choose')} ↓</span></div>
+      <div class="tiles">${vs.map(tile)}</div>
+    </div>
+    <div class="split">
+      <div class="sec"><div class="sec-h"><h2>${t('events')}</h2><a class="hand" href="#/eventi" style="text-decoration:none">${t('see_all')} →</a></div>
+        <div class="list">${evs.length ? evs.map(evCard) : html`<div class="small">${t('no_events')}</div>`}</div></div>
+      <div class="sec"><div class="sec-h"><h2>${t('map')}</h2><span class="hand">${t('in_camping')}</span></div>
+        <a class="mapbox" href="#/mappa" style="display:block">${mapArt()}</a></div>
+    </div>
+    <div class="center small" style="padding:30px 20px 10px"><a href="#/privacy">${t('privacy')}</a> · Mama's · Feriolo di Baveno</div>
+  </div>`;
+}
+function tile(v) {
+  const s = venueStatus(v);
+  const f = v.features || {};
+  const chips = [];
+  if (f.booking && v.booking?.enabled) chips.push(t('book'));
+  if (f.takeaway) chips.push(t('takeaway'));
+  if (!chips.length && f.menu) chips.push(t('menu'));
+  if (f.aisles) chips.push(t('what_you_find'));
+  const th = todayHours(v);
+  return html`<a class="tile" href="#/v/${v.id}" style="background:${v.color};color:${v.fg}">
+    <div class="ph" style="background-image:url(${v.photos?.[0] || v.hero_photo})"></div>
+    <div class="row1"><img src=${logoFor(v.id, v.fg)} alt=${v.name}><span class="go" style="background:${v.fg};color:${v.color}">${ico('arrow', 22)}</span></div>
+    <div class="desc">${tr(v.short)}</div>
+    <div class="chips">${chips.map(c => html`<span class="pill">${c}</span>`)}
+      <span class="hours">${ico('clock', 14)} ${s.open || th ? (th || s.label) : s.label}</span></div>
+  </a>`;
+}
+
+// ------------------------------------------------------------------ LOCALI
+function venuesList() {
+  return html`${topbar(t('venues'))}<div class="sec" style="padding-top:10px"><div class="tiles">${st.c.venues.map(tile)}</div></div>`;
+}
+function venue(id) {
+  const v = V(id); if (!v) return notFound();
+  const f = v.features || {};
+  const menuSecs = sectionsOf(id, 'menu');
+  const wineSecs = sectionsOf(id, 'wine');
+  const aisles = sectionsOf(id, 'aisle').flatMap(s => itemsOf(s.id));
+  const today = romeParts().date;
+  const specials = (st.c.specials || []).filter(x => x.venue === id && (!x.valid_from || x.valid_from <= today) && (!x.valid_to || x.valid_to >= today));
+  const evs = eventsOf(id).slice(0, 3);
+  const chipSel = st.chip[id] ?? menuSecs[0]?.id;
+  const inlineFull = !f.wine && !f.booking; // Pool Bar: menu intero nella pagina
+  const qa = [];
+  if (f.menu) qa.push(['menu', t('menu'), `#/v/${id}/menu`]);
+  if (f.wine && wineSecs.length) qa.push(['wine', t('wines'), `#/v/${id}/vini`]);
+  if (f.booking && v.booking?.enabled) qa.push(['cal', t('book'), `#/prenota?v=${id}`]);
+  if (f.takeaway) qa.push(['bag', t('takeaway'), '#/asporto']);
+  const secsShown = inlineFull ? menuSecs : menuSecs.filter(s => s.id === chipSel);
+  const seasonTxt = v.season_from && v.season_to ? `${fmtDay(v.season_from, { day: 'numeric', month: 'long' })} – ${fmtDay(v.season_to, { day: 'numeric', month: 'long' })}` : '';
+  return html`
+    <div class="vhero" style="background-image:url(${v.hero_photo || v.photos?.[0]})">${topbar('', { logo: 'iv' })}</div>
+    <div class="vcard" style="background:${v.color};color:${v.fg}">
+      <img class="logo" src=${logoFor(v.id, v.fg)} alt=${v.name}>
+      ${tr(v.tagline) ? html`<div class="hand">${tr(v.tagline)}</div>` : nothing}
+      <p>${tr(v.description)}</p>
+      <div class="st">${statusPill(v, v.fg, v.color)}</div>
+    </div>
+    ${qa.length > 1 || (qa.length && !inlineFull) ? html`<div class="qa">${qa.map(([i, l, h]) => html`<a href=${h}><span class="c">${ico(i, 26)}</span>${l}</a>`)}</div>` : nothing}
+    ${specials.length ? html`<div class="sec"><div class="board"><div class="in chalk">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h3>${t('specials')}</h3><div class="sub">${t('specials_sub')}</div></div>${ico('wine', 30, '#F1EEE2', 1.4)}</div>
+      <hr>${specials.map(s => html`<div class="sp"><span>${tr(s.name)}</span><span>${s.price_text ? (/^\d/.test(s.price_text) ? '€ ' + s.price_text : s.price_text) : ''}</span></div>`)}
+      <div class="foot">${t('while_last')} ☺</div></div></div></div>` : nothing}
+    ${f.menu && menuSecs.length ? html`<div class="sec">
+      <div class="sec-h"><h2>${t('menu')}</h2><span class="hand">${seasonTxt ? '' : ''}</span></div>
+      ${inlineFull ? html`<div class="chips">${menuSecs.map(s => html`<a class="chip" href="javascript:void 0" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</a>`)}</div>`
+        : html`<div class="chips">${menuSecs.map(s => html`<button class="chip ${s.id === chipSel ? 'on' : ''}" @click=${() => { st.chip[id] = s.id; draw(); }}>${tr(s.name)}</button>`)}</div>`}
+      ${secsShown.map(s => html`${inlineFull ? html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>` : html`<div style="height:8px"></div>`}
+        ${itemsOf(s.id).map(i => dishRow(i))}${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
+      ${inlineFull ? legend() : html`<div class="secnote">${t('frozen_note')}</div>
+        <a class="btn btn-line mt16" href="#/v/${id}/menu">${t('see_full_menu')} ${ico('arrow')}</a>`}
+    </div>` : nothing}
+    ${f.wine && wineSecs.length ? html`<div class="sec"><div class="winecard">
+      <h2>${t('wine_list')}</h2><div class="hand">Wine is the answer…<br>what was the question?</div>
+      <div class="mt16">${wineSecs.map(s => html`<div class="row"><span>${tr(s.name)}</span><span>${t('labels', { n: itemsOf(s.id).length })}</span></div>`)}</div>
+      <a class="btn mt24" style="background:var(--iv);color:#000" href="#/v/${id}/vini">${t('browse_wines')} ${ico('arrow')}</a></div></div>` : nothing}
+    ${aisles.length ? html`<div class="sec"><div class="sec-h"><h2>${t('what_you_find')}</h2><span class="hand">${t('aisle_by_aisle')}</span></div>
+      <div class="aisles">${aisles.map(a => html`<div class="aisle"><div class="ph" style=${a.photo ? `background-image:url(${a.photo})` : ''}></div>
+        <div class="tx"><div style="font-weight:700;font-size:15px">${tr(a.name)}</div><div class="small" style="font-size:12px;margin-top:3px">${tr(a.description)}</div></div></div>`)}</div></div>` : nothing}
+    <div class="sec"><div class="sec-h"><h2>${t('hours')}</h2><span class="hand">${seasonTxt}</span></div>
+      <div class="card hours">${hoursGroups(v).map(g => html`<div class="h ${g.today ? 'today' : ''}"><span style="display:flex;align-items:center">${g.label}${g.today ? html`<span class="pill todaytag">${t('today').toUpperCase()}</span>` : nothing}</span>
+        <span class="rt">${g.ranges.length ? g.ranges.map(([a, b], i) => html`${i ? html`<br>` : nothing}${a} – ${b}`) : t('closed')}</span></div>`)}</div>
+      ${tr(v.hours_note) ? html`<div class="small mt8">${tr(v.hours_note)}</div>` : nothing}</div>
+    ${(v.photos || []).length > 1 ? html`<div class="sec"><div class="sec-h"><h2>${t('the_place')}</h2></div>
+      <div class="gallery">${v.photos.slice(0, 3).map(p => html`<div style="background-image:url(${p})"></div>`)}</div></div>` : nothing}
+    ${evs.length ? html`<div class="sec"><div class="sec-h"><h2>${t('events_here')}</h2></div><div class="list">${evs.map(evCard)}</div></div>` : nothing}
+    ${f.booking && v.booking?.enabled ? html`<div class="sec"><a class="btn btn-k" href="#/prenota?v=${id}">${ico('cal')} ${t('book')}</a></div>` : nothing}
+  `;
+}
+function menuPage(id) {
+  const v = V(id); if (!v) return notFound();
+  const secs = sectionsOf(id, 'menu');
+  return html`${topbar(`${t('menu')} · ${v.name}`, { back: `#/v/${id}` })}
+    <div class="pagehead"><h1 class="meta" style="font-family:Metanoia;font-weight:400;font-size:38px">${t('menu')}</h1><div class="hand">Good food · Good wine · Good people</div></div>
+    <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
+    <div class="p20">${secs.map(s => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>${itemsOf(s.id).map(i => dishRow(i))}
+      ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
+      ${legend()}
+      ${v.features?.takeaway ? html`<a class="btn btn-green mt16" href="#/asporto">${ico('bag')} ${t('order_takeaway')}</a>` : nothing}</div>`;
+}
+function winePage(id) {
+  const v = V(id); if (!v) return notFound();
+  const secs = sectionsOf(id, 'wine');
+  return html`<div class="dark">${topbar(t('wine_list'), { back: `#/v/${id}`, color: '#F1EEE2' })}
+    <div class="pagehead"><h1 style="font-family:Metanoia;font-weight:400;font-size:40px;letter-spacing:.06em">WINE LIST</h1>
+      <div class="hand" style="color:#B8E07A">a dinner without wine<br>is like a day without sun</div></div>
+    <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
+    <div class="p20" style="padding-bottom:40px">${secs.map(s => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>
+      ${itemsOf(s.id).map(i => html`<div class="dish"><div class="r"><div class="n">${tr(i.name)}${i.available ? '' : html`<span class="soldtag" style="background:#F1EEE2;color:#000">${t('sold_out')}</span>`}</div><div style="text-align:right"><div class="p">${money(i.price)}</div>
+        ${i.price_glass ? html`<div class="small" style="font-size:12px">${t('glass')} ${money(i.price_glass)}</div>` : nothing}</div></div>
+        ${tr(i.description) ? html`<div class="small d">${tr(i.description)}</div>` : nothing}</div>`)}
+      ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
+      <div class="legend" style="border-color:rgba(241,238,226,.4);color:rgba(241,238,226,.7)">${t('allergens')}: <span class="al">12</span> ${allergenName(12)}</div></div></div>`;
+}
+
+// ------------------------------------------------------------------ ASPORTO
+function taVenue() { return V(st.c.settings?.takeaway_venue || 'rest'); }
+function taItems() {
+  const vid = st.c.settings?.takeaway_venue || 'rest';
+  return sectionsOf(vid, 'menu').map(s => ({ s, items: itemsOf(s.id).filter(i => i.takeaway && i.price != null) })).filter(x => x.items.length);
+}
+function cartLines() {
+  const all = st.c.items;
+  return Object.entries(st.cart).map(([id, q]) => ({ it: all.find(i => String(i.id) === id), q })).filter(x => x.it && x.q > 0);
+}
+function cartTotal() { return cartLines().reduce((a, { it, q }) => a + q * Number(it.price), 0); }
+function setQty(id, q) { if (q <= 0) delete st.cart[id]; else st.cart[id] = Math.min(q, 20); saveCart(); draw(); }
+function waitBox() {
+  const ta = st.ta;
+  const open = ta ? ta.open : true;
+  return html`<div class="waitbox ${open ? '' : 'off'}"><span class="c">${ico(open ? 'clock' : 'pause', 22)}</span>
+    <div><b>${!ta ? t('loading') : open ? t('to_wait', { n: ta.wait }) : ta.paused ? t('to_paused') : t('to_closed')}</b>
+    <div style="font-size:12px;margin-top:3px">${tr(st.c.settings?.takeaway_note)}</div></div></div>`;
+}
+function takeaway() {
+  const groups = taItems();
+  const open = st.ta?.open;
+  const sel = st.chip.ta;
+  const n = Object.values(st.cart).reduce((a, b) => a + b, 0);
+  return html`${topbar(t('takeaway'))}
+    <div class="pagehead"><h1>${t('to_title')}</h1><div class="hand">${t('to_from')}</div></div>
+    ${waitBox()}
+    <div class="sticky-chips mt16"><div class="chips">${groups.map(({ s }) => html`<button class="chip ${sel === s.id ? 'on' : ''}" @click=${() => { st.chip.ta = s.id; draw(); document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' }); }}>${tr(s.name)}</button>`)}</div></div>
+    <div class="p20">${groups.map(({ s, items }) => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>
+      ${items.map(i => { const q = st.cart[i.id] || 0; return html`<div class="item">
+        <div class="tx"><div style="font-weight:700;font-size:16px">${tr(i.name)}${i.frozen ? '*' : ''}${i.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
+          ${tr(i.description) ? html`<div class="small" style="margin-top:3px">${tr(i.description)}</div>` : nothing}
+          ${allergenDots(i)}
+          <div style="font-weight:700;font-size:15px;margin-top:6px">${money2(i.price)}</div></div>
+        ${q ? html`<div class="stepper"><button class="m" aria-label="-" @click=${() => setQty(i.id, q - 1)}>${ico('minus', 16)}</button><span>${q}</span>
+            <button class="p" aria-label="+" ?disabled=${!i.available} @click=${() => setQty(i.id, q + 1)}>${ico('plus', 16)}</button></div>`
+          : html`<button class="addbtn" aria-label=${t('add')} ?disabled=${!i.available || !open} @click=${() => setQty(i.id, 1)}>${ico('plus', 18)}</button>`}
+      </div>`; })}`)}
+      ${legend()}
+    </div>
+    ${n ? html`<div class="cartbar"><a href="#/carrello"><span class="n">${n}</span><span class="tot">${money2(cartTotal())}</span><span class="go">${t('summary')} ${ico('arrow', 18)}</span></a></div>` : nothing}`;
+}
+function cartPage() {
+  const lines = cartLines();
+  if (!lines.length) return html`${topbar(t('your_order'), { back: '#/asporto' })}<div class="skeleton">${t('empty_cart')}<div class="mt24"><a class="btn btn-line" href="#/asporto">${t('takeaway')}</a></div></div>`;
+  const f = st.form;
+  const open = st.ta?.open;
+  const send = async e => {
+    e.preventDefault();
+    ensureAudio();
+    st.err = '';
+    if ((f.name || '').trim().length < 2) { st.err = t('e_name_required'); draw(); return; }
+    if (!(f.pitch || '').trim()) { st.err = t('e_pitch_required'); draw(); return; }
+    if (!f.consent) { st.err = t('e_consent_required'); draw(); return; }
+    st.busy = true; draw();
+    try {
+      const r = await api.placeOrder({ name: f.name, pitch: f.pitch, phone: f.phone, notes: f.notes, consent: true, lang: getLang(),
+        items: lines.map(({ it, q }) => ({ id: it.id, qty: q })) });
+      saveForm();
+      addMine({ kind: 'order', token: r.token, num: r.num, at: Date.now() });
+      st.cart = {}; saveCart(); f.notes = '';
+      st.busy = false;
+      go('#/ordine/' + r.token);
+    } catch (err) {
+      st.busy = false;
+      const m = String(err.message);
+      if (m.startsWith('item_sold_out')) { const id = m.split(':')[1]; delete st.cart[id]; saveCart(); refreshContent(); }
+      if (m.startsWith('item_not_orderable')) refreshContent();
+      if (m.startsWith('takeaway')) refreshTa();
+      st.err = errorText(err); draw();
+    }
+  };
+  const inp = k => e => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
+  return html`${topbar(t('your_order'), { back: '#/asporto' })}
+    <div class="pagehead"><h1>${t('almost')}</h1><div class="hand">${t('check_send')}</div></div>
+    <div class="p20 mt16"><div class="card cartlist">
+      ${lines.map(({ it, q }) => html`<div class="cline"><span class="q">${q}×</span><span class="n">${tr(it.name)}</span><span style="font-weight:600">${money2(q * it.price)}</span></div>`)}
+      <div class="ctotal"><span>${t('total')}</span><span>${money2(cartTotal())}</span></div></div>
+    <form class="form mt24" @submit=${send} novalidate>
+      <div class="label" style="color:var(--mute)">${t('who')}</div>
+      <label class="field"><span class="label">${t('name')} *</span><input autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60" required></label>
+      <div class="two"><label class="field" style="border:2px solid #000"><span class="label">${t('pitch')} *</span><input .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="font-family:Lovelo;font-size:20px;text-transform:uppercase" required></label>
+        <label class="field"><span class="label">${t('phone')}</span><input type="tel" autocomplete="tel" placeholder=${t('optional')} .value=${f.phone || ''} @input=${inp('phone')} maxlength="30"></label></div>
+      <label class="field"><span class="label">${t('kitchen_notes')}</span><textarea rows="2" placeholder=${t('kitchen_ph')} .value=${f.notes || ''} @input=${inp('notes')} maxlength="400"></textarea></label>
+      <div class="paybox mt8">${ico('euro', 22)}<div>${unsafeHTML(t('pay_note'))}</div></div>
+      <label class="check"><input type="checkbox" .checked=${!!f.consent} @change=${inp('consent')}><span>${unsafeHTML(t('consent'))}</span></label>
+      ${st.err ? html`<div class="errmsg">${st.err}</div>` : nothing}
+      ${open === false ? html`<div class="errmsg">${st.ta.paused ? t('to_paused') : t('to_closed')}</div>` : nothing}
+      <button class="btn btn-green mt8" type="submit" ?disabled=${st.busy || open === false}>${st.busy ? t('loading') : html`${t('send_order')} · ${money2(cartTotal())}`}</button>
+      <div class="small center">${t('we_tell')}</div>
+    </form></div>`;
+}
+
+let poll = null;
+function stopPoll() { clearTimeout(poll); poll = null; }
+async function loadOrder(token, first) {
+  try {
+    const o = await api.orderStatus(token);
+    const prev = st.order?.status;
+    st.order = o || { missing: true };
+    if (o && prev && prev !== o.status && (o.status === 'ready' || o.status === 'accepted')) {
+      try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
+      if (o.status === 'ready') beep(audio, 2);
+    }
+  } catch (e) { if (first) st.order = { error: true }; }
+  draw();
+  stopPoll();
+  if (st.route[0] === 'ordine' && st.order && ['new', 'accepted', 'ready'].includes(st.order.status)) poll = setTimeout(() => loadOrder(token), 7000);
+}
+function orderPage(token) {
+  const o = st.order;
+  if (!o) return html`${topbar(t('your_order'))}<div class="skeleton">${t('loading')}</div>`;
+  if (o.missing || o.error) return html`${topbar(t('your_order'))}<div class="skeleton">${o.error ? t('error') : t('not_found')}</div>`;
+  const order = ['new', 'accepted', 'ready', 'collected'];
+  const idx = order.indexOf(o.status);
+  const readyT = o.ready_at ? fmtTime(o.ready_at) : '';
+  const mins = o.ready_at ? Math.max(0, Math.round((new Date(o.ready_at) - Date.now()) / 60000)) : null;
+  const steps = [
+    ['step_sent', o.status === 'new' ? t('st_new_sub') : fmtTime(o.created_at)],
+    ['step_prep', o.status === 'accepted' ? html`<b style="font-size:20px;color:#000">${t('ready_at', { t: readyT })}</b> · ${t('ready_in', { n: mins })}` : readyT ? t('ready_at', { t: readyT }) : ''],
+    ['step_ready', o.status === 'ready' ? t('st_ready_sub') : ''],
+    ['step_done', ''],
+  ];
+  const bad = o.status === 'rejected' || o.status === 'cancelled';
+  return html`${topbar(t('your_order'), { back: '#/' , hard: true })}
+    <div class="bignum"><span class="label" style="color:var(--mute)">${t('order_n')}</span><span class="lovelo">${o.num}</span></div>
+    <div class="pagehead" style="padding-top:0"><div class="hand" style="font-size:26px;color:#000">${
+      o.status === 'new' ? t('st_new') : o.status === 'accepted' ? t('st_accepted') : o.status === 'ready' ? t('st_ready') :
+      o.status === 'collected' ? t('st_collected') : o.status === 'rejected' ? t('st_rejected') : t('st_cancelled')}</div></div>
+    ${o.status === 'ready' ? html`<div class="statuscard" style="background:var(--rest)"><div class="hand">${t('st_ready')}</div><div class="mt8">${t('st_ready_sub')}</div></div>` : nothing}
+    ${bad ? html`<div class="statuscard card"><div>${o.status === 'rejected' ? t('st_rejected_sub') : ''}</div>${o.reject_reason ? html`<div class="mt8"><b>${o.reject_reason}</b></div>` : nothing}</div>` :
+      html`<div class="steps">${steps.map(([k, sub], i) => html`<div class="stp ${i < idx || o.status === 'collected' ? 'done' : i === idx ? 'now' : 'next'}">
+        <div class="col"><span class="cir">${i < idx || o.status === 'collected' ? ico('check', 18, '#000') : nothing}</span>${i < 3 ? html`<span class="ln"></span>` : nothing}</div>
+        <div class="tx"><b>${t(k)}</b>${sub ? html`<div class="small mt8" style="margin-top:2px">${sub}</div>` : nothing}</div></div>`)}</div>`}
+    <div class="p20 mt16"><div class="card cartlist">
+      ${o.items.map(l => html`<div class="cline"><span class="q">${l.qty}×</span><span class="n">${tr(l.name)}</span><span style="font-weight:600">${money2(l.qty * l.price)}</span></div>`)}
+      <div class="ctotal"><span>${t('total')}</span><span>${money2(o.total)}</span></div></div>
+      <div class="small mt16">${t('pitch_short')} <b>${o.pitch}</b> · ${o.name}</div>
+      ${['new', 'accepted', 'ready'].includes(o.status) ? html`<div class="small mt8">${t('keep_open')}</div>` : nothing}
+      ${o.status === 'new' ? html`<button class="btn btn-line mt24" @click=${() => { st.modal = { yes: async () => { await api.cancelOrder(token); loadOrder(token); } }; draw(); }}>${t('cancel_order')}</button>` : nothing}
+      ${['collected', 'rejected', 'cancelled'].includes(o.status) ? html`<a class="btn btn-k mt24" href="#/asporto">${t('new_order')}</a>` : nothing}
+    </div>`;
+}
+
+// ------------------------------------------------------------------ PRENOTA
+function bookable() { return st.c.venues.filter(v => v.features?.booking && v.booking?.enabled); }
+async function loadSlots() {
+  const b = st.bk; b.slots = null; draw();
+  try { b.slots = await api.slots(b.venue, b.day); } catch (e) { b.slots = []; }
+  const svc = b.slots.find(s => s.id === b.service) || b.slots.find(s => s.slots.some(x => x.open && x.left > 0)) || b.slots[0];
+  b.service = svc?.id || null;
+  if (!svc?.slots.some(x => x.t === b.time && x.open && x.left >= b.people)) b.time = null;
+  draw();
+}
+function bookDays(v) {
+  const now = romeParts();
+  const out = [];
+  const ahead = v.booking?.days_ahead ?? 30;
+  for (let i = 0; i <= ahead; i++) {
+    const d = addDays(now.date, i);
+    const dow = dowOf(d);
+    const ok = inSeason(v, d) && !(v.booking?.closed_dates || []).includes(d) && (v.booking?.services || []).some(s => (s.days || [1, 2, 3, 4, 5, 6, 7]).includes(dow));
+    out.push({ d, ok, i });
+  }
+  return out;
+}
+function bookPage() {
+  const vs = bookable();
+  const b = st.bk;
+  if (!vs.length) return html`${topbar(t('book_title'))}<div class="skeleton">${t('booking_off')}</div>`;
+  if (!b.venue || !vs.find(v => v.id === b.venue)) { b.venue = (vs.find(v => v.id === st.query.v) || vs[0]).id; b.day = null; }
+  const v = V(b.venue);
+  const days = bookDays(v);
+  if (!b.day || !days.find(x => x.d === b.day && x.ok)) { b.day = days.find(x => x.ok)?.d || null; b.slots = undefined; }
+  if (b.day && b.slots === undefined) { loadSlots(); }
+  const maxP = v.booking?.max_people ?? 10;
+  const svc = (b.slots || []).find(s => s.id === b.service);
+  const f = st.form;
+  const inp = k => e => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
+  const send = async e => {
+    e.preventDefault(); st.err = '';
+    if (!b.time) return;
+    if ((f.name || '').trim().length < 2) { st.err = t('e_name_required'); draw(); return; }
+    if (!(f.pitch || '').trim()) { st.err = t('e_pitch_required'); draw(); return; }
+    if (!f.consent) { st.err = t('e_consent_required'); draw(); return; }
+    st.busy = true; draw();
+    try {
+      const r = await api.book({ venue: b.venue, day: b.day, service: b.service, time: b.time, people: b.people, name: f.name, pitch: f.pitch, phone: f.phone, notes: f.bnotes, consent: true, lang: getLang() });
+      saveForm(); f.bnotes = '';
+      addMine({ kind: 'booking', token: r.token, venue: b.venue, day: b.day, time: b.time, at: Date.now() });
+      st.busy = false; b.slots = undefined;
+      go('#/prenotazione/' + r.token);
+    } catch (err) { st.busy = false; st.err = errorText(err); if (String(err.message).startsWith('slot_full')) loadSlots(); draw(); }
+  };
+  const dayLbl = b.day ? fmtDay(b.day, { weekday: 'short', day: 'numeric' }) : '';
+  return html`${topbar(t('book_title'))}
+    <div class="pagehead"><h1>${t('book_title')}</h1><div class="hand">${t('keep_seat')}</div></div>
+    <form class="p20" @submit=${send} novalidate>
+      <div class="label qh">${t('where_q')}</div>
+      <div class="vpick">${vs.map(x => html`<button type="button" class=${x.id === b.venue ? 'on' : ''} style=${x.id === b.venue ? `background:${x.color};color:${x.fg}` : ''}
+        @click=${() => { b.venue = x.id; b.day = null; b.time = null; b.slots = undefined; draw(); }}>
+        <img src=${logoFor(x.id, x.id === b.venue ? x.fg : '#000')} alt=${x.name}><span>${(x.booking.services || []).length > 1 ? t('lunch_dinner') : t('dinner_only')}</span></button>`)}</div>
+      <div class="label qh">${t('when_q')}</div>
+      <div class="days">${days.filter((x, i) => x.ok || i < 14).slice(0, 31).map(x => html`<button type="button" ?disabled=${!x.ok} class=${x.d === b.day ? 'on' : ''}
+        @click=${() => { b.day = x.d; b.time = null; loadSlots(); }}><span class="label" style=${x.i === 0 ? 'font-size:8px' : ''}>${x.i === 0 ? t('today') : fmtDay(x.d, { weekday: 'short' }).replace('.', '')}</span><span class="lovelo">${Number(x.d.slice(8))}</span></button>`)}</div>
+      ${(b.slots || []).length > 1 ? html`<div class="seg mt16">${b.slots.map(s => html`<button type="button" class=${s.id === b.service ? 'on' : ''} @click=${() => { b.service = s.id; b.time = null; draw(); }}>${t(s.id === 'lunch' ? 'lunch' : 'dinner')}</button>`)}</div>` : nothing}
+      <div class="label qh">${t('time_q')}</div>
+      ${b.slots === null || b.slots === undefined ? html`<div class="small">${t('loading')}</div>` : !svc || !svc.slots.length ? html`<div class="small">${t('no_slots')}</div>` :
+        html`<div class="slots">${svc.slots.map(s => { const dis = !s.open || s.left < b.people; return html`<button type="button" ?disabled=${dis} class=${s.t === b.time ? 'on' : ''}
+          @click=${() => { b.time = s.t; draw(); }}>${s.t}${!dis && s.left <= 8 ? html`<small>${t('left', { n: s.left })}</small>` : nothing}</button>`; })}</div>`}
+      <div class="pplrow qh"><div class="label">${t('people_q')}</div>
+        <div class="stepper"><button type="button" class="m" @click=${() => { b.people = Math.max(1, b.people - 1); draw(); }}>${ico('minus', 16)}</button><span>${b.people}</span>
+        <button type="button" class="p" ?disabled=${b.people >= maxP} @click=${() => { b.people = Math.min(maxP, b.people + 1); if (svc && b.time && (svc.slots.find(s => s.t === b.time)?.left ?? 0) < b.people) b.time = null; draw(); }}>${ico('plus', 16)}</button></div></div>
+      ${b.people >= maxP ? html`<div class="small mt8">${t('big_group')}</div>` : nothing}
+      <div class="label qh">${t('your_data')}</div>
+      <div class="form">
+        <label class="field"><span class="label">${t('name')} *</span><input autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60"></label>
+        <div class="two"><label class="field" style="border:2px solid #000"><span class="label">${t('pitch')} *</span><input .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="font-family:Lovelo;font-size:20px;text-transform:uppercase"></label>
+          <label class="field"><span class="label">${t('phone')}</span><input type="tel" autocomplete="tel" placeholder=${t('optional')} .value=${f.phone || ''} @input=${inp('phone')} maxlength="30"></label></div>
+        <label class="field"><span class="label">${t('notes')}</span><textarea rows="2" placeholder=${t('notes_ph')} .value=${f.bnotes || ''} @input=${inp('bnotes')} maxlength="400"></textarea></label>
+        <label class="check"><input type="checkbox" .checked=${!!f.consent} @change=${inp('consent')}><span>${unsafeHTML(t('consent'))}</span></label>
+        ${st.err ? html`<div class="errmsg">${st.err}</div>` : nothing}
+        <button class="btn btn-k" type="submit" ?disabled=${st.busy || !b.time}>${st.busy ? t('loading') : b.time ? `${t('confirm')} · ${dayLbl}, ${b.time}, ${b.people === 1 ? t('person1') : t('persons', { n: b.people })}` : t('time_q')}</button>
+      </div>
+    </form>`;
+}
+async function loadBooking(token, first) {
+  try { st.booking = (await api.reservation(token)) || { missing: true }; } catch (e) { if (first) st.booking = { error: true }; }
+  draw();
+  stopPoll();
+  if (st.route[0] === 'prenotazione' && st.booking?.status === 'pending') poll = setTimeout(() => loadBooking(token), 10000);
+}
+function icsDownload(r, v) {
+  const [h, m] = r.time.split(':').map(Number);
+  const d = r.day.replaceAll('-', '');
+  const pad = n => String(n).padStart(2, '0');
+  const end = `${pad((h + 2) % 24)}${pad(m)}00`;
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mamas//Portale//IT', 'BEGIN:VEVENT', `UID:${Date.now()}@mamas`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+    `DTSTART;TZID=Europe/Rome:${d}T${pad(h)}${pad(m)}00`, `DTEND;TZID=Europe/Rome:${d}T${end}`, `SUMMARY:${v.name} (${r.people})`, 'LOCATION:Camping Village Conca d\'Oro, Feriolo di Baveno', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = 'mamas.ics'; a.click();
+}
+function bookingPage(token) {
+  const r = st.booking;
+  if (!r) return html`${topbar(t('book_title'))}<div class="skeleton">${t('loading')}</div>`;
+  if (r.missing || r.error) return html`${topbar(t('book_title'))}<div class="skeleton">${r.error ? t('error') : t('not_found')}</div>`;
+  const v = V(r.venue);
+  const ok = r.status === 'confirmed' || r.status === 'arrived';
+  const bg = ok ? v.color : r.status === 'pending' ? 'var(--iv3)' : 'var(--iv3)';
+  const fg = ok ? v.fg : '#000';
+  const title = ok ? (r.status === 'arrived' ? t('b_arrived') : t('booked_title', { name: (r.name || '').split(' ')[0] })) : r.status === 'pending' ? t('pending_title') : r.status === 'rejected' ? t('b_rejected') : t('b_cancelled');
+  const sub = ok ? t('booked_sub') : r.status === 'pending' ? t('pending_sub') : r.status === 'rejected' ? t('b_rejected_sub') : '';
+  const future = r.day > romeParts().date || (r.day === romeParts().date && r.time > romeParts().time);
+  return html`<div class="confirmscreen">
+    <div class="top" style="background:${bg};color:${fg}">
+      ${topbar('', { back: '#/', close: true, hard: true, logo: fg === '#000' || fg === '#000000' ? 'k' : 'iv' })}
+      <div class="tick" style=${ok ? '' : 'background:transparent;border:2px solid #000'}>${ok ? ico('check', 40, v.color, 2.4) : r.status === 'pending' ? ico('clock', 38, '#000', 2) : ico('close', 34, '#000', 2)}</div>
+      <div class="hand">${title}</div><div class="mt8" style="font-size:15px">${sub}</div>
+    </div>
+    <div class="sheet">
+      <div class="kv"><span>${t('venue_l')}</span><b>${v.name}</b></div>
+      <div class="kv"><span>${t('day_l')}</span><b>${fmtDay(r.day)}</b></div>
+      <div class="kv"><span>${t('time_l')}</span><b>${r.time}</b></div>
+      <div class="kv"><span>${t('people_l')}</span><b>${r.people}</b></div>
+      <div class="kv"><span>${t('pitch_short')}</span><b>${r.pitch || ''}</b></div>
+    </div>
+    <div class="p20 mt16 form">
+      ${ok && future ? html`<button class="btn btn-line" @click=${() => icsDownload(r, v)}>${ico('cal')} ${t('add_cal')}</button>` : nothing}
+      ${(ok || r.status === 'pending') && future ? html`<button class="btn btn-line" @click=${() => { st.modal = { yes: async () => { await api.cancelReservation(token); loadBooking(token); } }; draw(); }}>${t('cancel_booking')}</button>` : nothing}
+      ${r.status === 'rejected' || r.status === 'cancelled' ? html`<a class="btn btn-k" href="#/prenota?v=${r.venue}">${t('book_title')}</a>` : nothing}
+      <div class="small center">${t('late_note')}</div>
+    </div></div>`;
+}
+
+// ------------------------------------------------------------------ EVENTI, MAPPA, ALTRO
+function eventsPage() {
+  const f = st.chip.ev || 'all';
+  const vs = st.c.venues.filter(v => eventsOf(v.id).length);
+  const list = eventsOf(f === 'all' ? null : f);
+  const now = romeParts().date;
+  const endWeek = addDays(now, 7 - dowOf(now));
+  const a = list.filter(e => e.day <= endWeek), b = list.filter(e => e.day > endWeek);
+  return html`${topbar(t('events'))}
+    <div class="pagehead"><h1>${t('whats_on')}</h1><div class="hand">${t('whats_on_sub')}</div></div>
+    <div class="p20 mt16"><div class="chips" style="flex-wrap:wrap;overflow:visible">
+      <button class="chip ${f === 'all' ? 'on' : ''}" @click=${() => { st.chip.ev = 'all'; draw(); }}>${t('all')}</button>
+      ${vs.map(v => html`<button class="chip ${f === v.id ? 'on' : ''}" @click=${() => { st.chip.ev = v.id; draw(); }}><span class="dot" style="background:${v.color};margin-right:6px"></span>${v.name.replace("Mama's ", '')}</button>`)}</div>
+    ${!list.length ? html`<div class="small mt24">${t('no_events')}</div>` : nothing}
+    ${a.length ? html`<div class="label qh" style="color:var(--mute)">${t('this_week')}</div><div class="list">${a.map(evCard)}</div>` : nothing}
+    ${b.length ? html`<div class="label qh" style="color:var(--mute)">${t('later')}</div><div class="list">${b.map(evCard)}</div>` : nothing}</div>`;
+}
+function mapArt() {
+  if (st.c.settings?.map_image) return html`<img src=${st.c.settings.map_image} alt=${t('map')}>`;
+  const pins = { rest: [205, 150], river: [300, 70], pool: [130, 95], market: [95, 190] };
+  let s = '<svg viewBox="0 0 350 300" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img">';
+  s += '<path d="M0 236 C60 222 110 246 170 232 S280 214 350 226 V300 H0z" fill="#E2DCC2"/>';
+  [252, 266, 280].forEach((y, i) => { s += `<path d="M${30 + i * 18} ${y} c8-5 14-5 22 0s14 5 22 0" stroke="#5E5A4C" stroke-width="1.3" opacity=".6"/><path d="M${200 + i * 22} ${y + 4} c8-5 14-5 22 0s14 5 22 0" stroke="#5E5A4C" stroke-width="1.3" opacity=".6"/>`; });
+  s += '<text x="250" y="290" font-family="Caveat" font-size="18" fill="#5E5A4C">Lago Maggiore</text>';
+  s += '<path d="M350 40 C320 70 330 110 300 140 S290 200 330 228" stroke="#C9C2A4" stroke-width="14"/>';
+  s += '<text x="314" y="190" font-family="Caveat" font-size="16" fill="#5E5A4C" transform="rotate(-70 314 190)">Toce</text>';
+  s += '<path d="M40 40 L95 190 L205 150 L300 70 M130 95 L205 150 M40 40 L130 95" stroke="#000" stroke-width="1.4" stroke-dasharray="2 6" opacity=".55"/>';
+  [[60, 120], [160, 60], [250, 190], [150, 200], [240, 100], [70, 60]].forEach(([x, y]) => { s += `<path d="M${x} ${y} l7 -14 l7 14z" stroke="#5E5A4C" stroke-width="1.3" opacity=".7"/><path d="M${x + 7} ${y} v5" stroke="#5E5A4C" stroke-width="1.3" opacity=".7"/>`; });
+  s += '<rect x="28" y="28" width="24" height="24" rx="6" fill="#000"/><text x="40" y="45" text-anchor="middle" font-family="DM Sans" font-weight="700" font-size="12" fill="#ECE7D1">R</text><text x="58" y="45" font-family="DM Sans" font-weight="600" font-size="11" fill="#000">Reception</text>';
+  for (const v of st.c.venues) {
+    const p = pins[v.id]; if (!p) continue; const [x, y] = p; const name = v.name.replace("Mama's ", '');
+    const fg = v.fg?.toUpperCase() === '#ECE7D1' ? '#ECE7D1' : '#000';
+    s += `<path d="M${x} ${y + 16} c-10-12 -16-18 -16-26 a16 16 0 0 1 32 0 c0 8 -6 14 -16 26z" fill="${v.color}" stroke="#000" stroke-width="1.5"/><circle cx="${x}" cy="${y - 10}" r="5" fill="${fg}"/>`;
+    const w = name.length * 7 + 16;
+    s += `<rect x="${x - w / 2}" y="${y + 20}" width="${w}" height="20" rx="10" fill="#000"/><text x="${x}" y="${y + 34}" text-anchor="middle" font-family="DM Sans" font-weight="700" font-size="11" fill="#ECE7D1">${name}</text>`;
+  }
+  return html`${unsafeSVG(s + '</svg>')}`;
+}
+function mapPage() {
+  return html`${topbar(t('map'))}
+    <div class="pagehead"><h1>${t('where_we_are')}</h1><div class="hand">${t('in_camping')}</div></div>
+    <div class="p20 mt16"><div class="mapbox">${mapArt()}</div>
+      <div class="list mt16">${st.c.venues.map(v => html`<a class="place" href="#/v/${v.id}"><span class="c" style="background:${v.color};color:${v.fg}">${ico('pin', 22)}</span>
+        <div style="flex:1"><div style="font-weight:700;font-size:15px">${v.name}</div><div class="small" style="font-size:12px">${tr(v.place_note)}</div></div>
+        ${v.walk_minutes ? html`<span style="font-size:13px;font-weight:700">${t('walk', { n: v.walk_minutes })}</span>` : nothing}</a>`)}</div>
+      <div class="small mt16">${t('walk_note')}</div></div>`;
+}
+function minePage() {
+  dropOldMine();
+  const list = mine();
+  return html`${topbar(t('mine'))}<div class="p20 mt16 list">${list.length ? list.map(x => x.kind === 'order'
+    ? html`<a class="place" href="#/ordine/${x.token}"><span class="c" style="background:var(--rest)">${ico('bag', 22)}</span><div style="flex:1"><b>${t('order_n')} ${x.num}</b><div class="small">${fmtDate(new Date(x.at), { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</div></div>${ico('arrow')}</a>`
+    : html`<a class="place" href="#/prenotazione/${x.token}"><span class="c" style="background:${V(x.venue)?.color};color:${V(x.venue)?.fg}">${ico('cal', 22)}</span><div style="flex:1"><b>${V(x.venue)?.name}</b><div class="small">${fmtDay(x.day, { weekday: 'short', day: 'numeric', month: 'short' })} · ${x.time}</div></div>${ico('arrow')}</a>`)
+    : html`<div class="small">—</div>`}</div>`;
+}
+import { privacyHtml } from './lib/privacy.js';
+function privacyPage() {
+  return html`${topbar(t('privacy'))}<div class="prose">${unsafeHTML(privacyHtml(getLang(), st.c.settings?.privacy || {}))}</div>`;
+}
+function notFound() { return html`${topbar('')}<div class="skeleton">${t('not_found')}<div class="mt24"><a class="btn btn-line" href="#/">${t('home')}</a></div></div>`; }
+
+// ------------------------------------------------------------------ router
+function parse() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = h.split('?');
+  st.route = path.split('/').filter(Boolean);
+  st.query = Object.fromEntries(new URLSearchParams(qs || ''));
+}
+let lastTracked = '';
+function onRoute() {
+  parse();
+  stopPoll(); st.err = ''; st.openDish = null;
+  const [r, a] = st.route;
+  if (r === 'ordine') { st.order = null; loadOrder(a, true); }
+  if (r === 'prenotazione') { st.booking = null; loadBooking(a, true); }
+  if (r === 'prenota') { if (st.query.v && st.query.v !== st.bk.venue) { st.bk.venue = st.query.v; st.bk.day = null; } st.bk.slots = undefined; }
+  if (r === 'asporto' || r === 'carrello') refreshTa();
+  const page = r === 'v' ? 'v_' + a + (st.route[2] ? '_' + st.route[2] : '') : (r || 'home');
+  const key = page + getLang();
+  if (key !== lastTracked && st.c) { lastTracked = key; api.track(page, getLang()); }
+  draw();
+  if (!['ordine', 'prenotazione'].includes(r)) window.scrollTo(0, 0);
+}
+function view() {
+  if (!st.c) return html`<div class="skeleton"><img src="img/logo_mamas_k.png" alt="MAMA'S" style="height:26px;margin:0 auto 18px">${t('loading')}</div>`;
+  const [r, a, b] = st.route;
+  switch (r || '') {
+    case '': return home();
+    case 'locali': return venuesList();
+    case 'v': return b === 'menu' ? menuPage(a) : b === 'vini' ? winePage(a) : venue(a);
+    case 'asporto': return takeaway();
+    case 'carrello': return cartPage();
+    case 'ordine': return orderPage(a);
+    case 'prenota': return bookPage();
+    case 'prenotazione': return bookingPage(a);
+    case 'eventi': return eventsPage();
+    case 'mappa': return mapPage();
+    case 'miei': return minePage();
+    case 'privacy': return privacyPage();
+    default: return notFound();
+  }
+}
+function draw() {
+  render(html`${view()}${st.c && !['prenotazione'].includes(st.route[0]) ? tabbar() : nothing}
+    ${st.modal === 'lang' ? langModal() : st.modal?.yes ? confirmModal() : nothing}
+    ${st.toast ? html`<div class="toast">${st.toast}</div>` : nothing}`, $app);
+}
+
+async function refreshContent() {
+  try { st.c = await loadContent(); draw(); } catch (e) { if (!st.c) { render(html`<div class="skeleton">${errorText(e)}<div class="mt24"><button class="btn btn-line" @click=${() => location.reload()}>↻</button></div></div>`, $app); } }
+}
+async function refreshTa() { try { st.ta = await api.takeawayState(); draw(); } catch (e) {} }
+
+setLang(detectLang());
+window.addEventListener('hashchange', onRoute);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (st.route[0] === 'ordine') loadOrder(st.route[1]);
+  if (st.route[0] === 'prenotazione') loadBooking(st.route[1]);
+  if (Date.now() - (st.c?.at || 0) > 5 * 60e3) refreshContent();
+});
+onRoute();
+refreshContent().then(() => onRoute());
+setInterval(() => { if (document.visibilityState === 'visible') { refreshContent(); if (['asporto', 'carrello'].includes(st.route[0])) refreshTa(); } }, 120e3);
