@@ -1,0 +1,11 @@
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const p = await b.newPage(); await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+await p.goto('http://localhost:54321/#/mappa', { waitUntil: 'networkidle0' });
+await p.click('.mapzoom button'); await new Promise(r => setTimeout(r, 300));
+await p.click('.mapzoom button'); await new Promise(r => setTimeout(r, 300));
+await p.evaluate(() => { const s = document.querySelector('.mapscroll'); s.scrollLeft = 520; s.scrollTop = 150; });
+await p.screenshot({ path: '/tmp/m-zoom.png' });
+await p.goto('http://localhost:54321/', { waitUntil: 'networkidle0' });
+const el = await p.$('a.mapbox'); await el.screenshot({ path: '/tmp/m-home.png' });
+await b.close();

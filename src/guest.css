@@ -261,6 +261,9 @@ img{display:block;max-width:100%}
 /* mappa */
 .mapbox{border-radius:26px;overflow:hidden;border:1.5px solid var(--line);background:var(--iv2)}
 .mapbox svg,.mapbox img{width:100%;height:auto;display:block}
+.mapwrap{position:relative}.mapscroll{overflow:auto;-webkit-overflow-scrolling:touch;max-height:70vh;overscroll-behavior:contain}
+.mapzoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}.mapzoom button{width:40px;height:40px;border-radius:12px;border:0;background:#000;color:var(--iv,#ECE7D1);font:700 22px/1 'DM Sans',sans-serif;cursor:pointer}.mapzoom button:disabled{opacity:.35}
+
 .place{display:flex;align-items:center;gap:14px;background:var(--iv2);border:1.5px solid var(--line);border-radius:20px;padding:14px;text-decoration:none}
 .place .c{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex:none}
 

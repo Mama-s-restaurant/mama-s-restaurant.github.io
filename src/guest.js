@@ -538,31 +538,36 @@ function eventsPage() {
     ${a.length ? html`<div class="label qh" style="color:var(--mute)">${t('this_week')}</div><div class="list">${a.map(evCard)}</div>` : nothing}
     ${b.length ? html`<div class="label qh" style="color:var(--mute)">${t('later')}</div><div class="list">${b.map(evCard)}</div>` : nothing}</div>`;
 }
-function mapArt() {
+function mapArt(big) {
   if (st.c.settings?.map_image) return html`<img src=${st.c.settings.map_image} alt=${t('map')}>`;
-  const pins = { rest: [205, 150], river: [300, 70], pool: [130, 95], market: [95, 190] };
-  let s = '<svg viewBox="0 0 350 300" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img">';
-  s += '<path d="M0 236 C60 222 110 246 170 232 S280 214 350 226 V300 H0z" fill="#E2DCC2"/>';
-  [252, 266, 280].forEach((y, i) => { s += `<path d="M${30 + i * 18} ${y} c8-5 14-5 22 0s14 5 22 0" stroke="#5E5A4C" stroke-width="1.3" opacity=".6"/><path d="M${200 + i * 22} ${y + 4} c8-5 14-5 22 0s14 5 22 0" stroke="#5E5A4C" stroke-width="1.3" opacity=".6"/>`; });
-  s += '<text x="250" y="290" font-family="Caveat" font-size="18" fill="#5E5A4C">Lago Maggiore</text>';
-  s += '<path d="M350 40 C320 70 330 110 300 140 S290 200 330 228" stroke="#C9C2A4" stroke-width="14"/>';
-  s += '<text x="314" y="190" font-family="Caveat" font-size="16" fill="#5E5A4C" transform="rotate(-70 314 190)">Toce</text>';
-  s += '<path d="M40 40 L95 190 L205 150 L300 70 M130 95 L205 150 M40 40 L130 95" stroke="#000" stroke-width="1.4" stroke-dasharray="2 6" opacity=".55"/>';
-  [[60, 120], [160, 60], [250, 190], [150, 200], [240, 100], [70, 60]].forEach(([x, y]) => { s += `<path d="M${x} ${y} l7 -14 l7 14z" stroke="#5E5A4C" stroke-width="1.3" opacity=".7"/><path d="M${x + 7} ${y} v5" stroke="#5E5A4C" stroke-width="1.3" opacity=".7"/>`; });
-  s += '<rect x="28" y="28" width="24" height="24" rx="6" fill="#000"/><text x="40" y="45" text-anchor="middle" font-family="DM Sans" font-weight="700" font-size="12" fill="#ECE7D1">R</text><text x="58" y="45" font-family="DM Sans" font-weight="600" font-size="11" fill="#000">Reception</text>';
+  // piantina del campeggio (tools/make_map.py) + i locali con i colori del brand
+  const LBL = { rest: [-1, 60], market: [1, 60], river: [1, 0], pool: [0, -78] };
+  let pins = '';
   for (const v of st.c.venues) {
-    const p = pins[v.id]; if (!p) continue; const [x, y] = p; const name = v.name.replace("Mama's ", '');
+    const p = MAP_PINS[v.id]; if (!p) continue; const [x, y] = p; const name = v.name.replace("Mama's ", '');
     const fg = v.fg?.toUpperCase() === '#ECE7D1' ? '#ECE7D1' : '#000';
-    s += `<path d="M${x} ${y + 16} c-10-12 -16-18 -16-26 a16 16 0 0 1 32 0 c0 8 -6 14 -16 26z" fill="${v.color}" stroke="#000" stroke-width="1.5"/><circle cx="${x}" cy="${y - 10}" r="5" fill="${fg}"/>`;
-    const w = name.length * 7 + 16;
-    s += `<rect x="${x - w / 2}" y="${y + 20}" width="${w}" height="20" rx="10" fill="#000"/><text x="${x}" y="${y + 34}" text-anchor="middle" font-family="DM Sans" font-weight="700" font-size="11" fill="#ECE7D1">${name}</text>`;
+    const [side, dy] = LBL[v.id] || [0, -78];
+    const w = name.length * 15 + 34, lx = side < 0 ? x - w + 14 : side > 0 ? x - 14 : x - w / 2;
+    const ly = side && !dy ? y - 22 : y + dy - 44;
+    const tx = side && !dy ? x + 40 : lx;
+    pins += `<a href="#/v/${v.id}"><path d="M${x} ${y + 8} c-17 -20 -27 -30 -27 -44 a27 27 0 0 1 54 0 c0 14 -10 24 -27 44z" fill="${v.color}" stroke="#000" stroke-width="3"/><circle cx="${x}" cy="${y - 36}" r="9" fill="${fg}"/>`
+      + `<rect x="${tx}" y="${ly}" width="${w}" height="40" rx="20" fill="#000"/><text x="${tx + w / 2}" y="${ly + 28}" font-size="23" font-weight="700" fill="#ECE7D1">${name}</text></a>`;
   }
-  return html`${unsafeSVG(s + '</svg>')}`;
+  const svg = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" font-family="DM Sans, sans-serif" text-anchor="middle" role="img" aria-label="${t('map')}">${MAP_BASE}${MAP_SIGNS}${pins}</svg>`;
+  return html`${unsafeSVG(svg)}`;
 }
+const ZOOMS = [1, 2, 3.2];
 function mapPage() {
+  const z = ZOOMS[st.mapZoom || 0];
+  const setZ = d => { const old = ZOOMS[st.mapZoom || 0]; st.mapZoom = Math.max(0, Math.min(ZOOMS.length - 1, (st.mapZoom || 0) + d));
+    const box = document.querySelector('.mapscroll'); const nz = ZOOMS[st.mapZoom];
+    const cx = box ? (box.scrollLeft + box.clientWidth / 2) / old : 0, cy = box ? (box.scrollTop + box.clientHeight / 2) / old : 0;
+    draw(); requestAnimationFrame(() => { if (box) { box.scrollLeft = cx * nz - box.clientWidth / 2; box.scrollTop = cy * nz - box.clientHeight / 2; } }); };
   return html`${topbar(t('map'))}
     <div class="pagehead"><h1>${t('where_we_are')}</h1><div class="hand">${t('in_camping')}</div></div>
-    <div class="p20 mt16"><div class="mapbox">${mapArt()}</div>
+    <div class="p20 mt16"><div class="mapbox mapwrap"><div class="mapscroll"><div style="width:${z * 100}%">${mapArt(true)}</div></div>
+      <div class="mapzoom"><button aria-label="+" ?disabled=${z === ZOOMS.at(-1)} @click=${() => setZ(1)}>+</button><button aria-label="−" ?disabled=${z === 1} @click=${() => setZ(-1)}>−</button></div></div>
+      <div class="small mt8">${t('map_hint')}</div>
       <div class="list mt16">${st.c.venues.map(v => html`<a class="place" href="#/v/${v.id}"><span class="c" style="background:${v.color};color:${v.fg}">${ico('pin', 22)}</span>
         <div style="flex:1"><div style="font-weight:700;font-size:15px">${v.name}</div><div class="small" style="font-size:12px">${tr(v.place_note)}</div></div>
         ${v.walk_minutes ? html`<span style="font-size:13px;font-weight:700">${t('walk', { n: v.walk_minutes })}</span>` : nothing}</a>`)}</div>
@@ -577,6 +582,7 @@ function minePage() {
     : html`<div class="small">—</div>`}</div>`;
 }
 import { privacyHtml } from './lib/privacy.js';
+import { MAP_BASE, MAP_SIGNS, MAP_PINS, MAP_W, MAP_H } from './lib/mapdata.js';
 function privacyPage() {
   return html`${topbar(t('privacy'))}<div class="prose">${unsafeHTML(privacyHtml(getLang(), st.c.settings?.privacy || {}))}</div>`;
 }

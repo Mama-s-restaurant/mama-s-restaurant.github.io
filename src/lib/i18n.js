@@ -35,6 +35,7 @@ const S = {
   where_we_are: ['Dove siamo', 'Wo wir sind', 'Waar we zijn', 'Where we are', 'Où nous trouver'],
   in_camping: ['nel Camping Conca d\u2019Oro', 'im Camping Conca d\u2019Oro', 'op Camping Conca d\u2019Oro', 'at Camping Conca d\u2019Oro', 'au Camping Conca d\u2019Oro'],
   walk: ['{n} min', '{n} Min.', '{n} min', '{n} min', '{n} min'],
+  map_hint: ['Usa + per ingrandire e trovare la tua piazzola.', 'Mit + vergrößern und deinen Stellplatz finden.', 'Gebruik + om in te zoomen en je plek te vinden.', 'Use + to zoom in and find your pitch.', 'Utilisez + pour zoomer et trouver votre emplacement.'],
   walk_note: ['Tempi a piedi dalla reception. Mappa indicativa.', 'Gehzeit ab der Rezeption. Karte nicht maßstabsgetreu.', 'Looptijd vanaf de receptie. Kaart ter indicatie.', 'Walking time from reception. Map not to scale.', 'Temps à pied depuis la réception. Plan indicatif.'],
   see_full_menu: ['Vedi tutto il menu', 'Ganze Speisekarte', 'Bekijk het hele menu', 'See the full menu', 'Voir tout le menu'],
   wine_list: ['Carta dei vini', 'Weinkarte', 'Wijnkaart', 'Wine list', 'Carte des vins'],
