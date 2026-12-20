@@ -1,84 +1,500 @@
 {
-"Caffetteria": ["Kaffeebar", "Koffie", "Coffee", "Cafés"],
-"Caffè espresso": ["Espresso", "Espresso", "Espresso", "Café expresso"],
-"Caffè decaffeinato": ["Entkoffeinierter Espresso", "Cafeïnevrije koffie", "Decaffeinated coffee", "Café décaféiné"],
-"Caffè corretto": ["Espresso mit Schuss", "Koffie met likeur", "Liqueur coffee", "Café arrosé"],
-"Caffè americano": ["Filterkaffee", "Caffè americano", "Americano", "Café américain"],
-"Caffè d'orzo": ["Gerstenkaffee", "Gerstekoffie", "Barley coffee", "Café d'orge"],
-"Maxi cappuccino": ["Maxi-Cappuccino", "Maxi cappuccino", "Maxi cappuccino", "Maxi cappuccino"],
-"Doppio cappuccino": ["Doppelter Cappuccino", "Dubbele cappuccino", "Double cappuccino", "Double cappuccino"],
-"Cappuccino decaffeinato": ["Cappuccino koffeinfrei", "Cappuccino zonder cafeïne", "Decaf cappuccino", "Cappuccino décaféiné"],
-"Caffè marocchino": ["Marokkanischer Kaffee", "Marokkaanse koffie", "Moroccan coffee", "Café marocain"],
-"Caffè con gelato": ["Kaffee mit Eis", "Koffie met ijs", "Coffee with ice cream", "Café avec de la glace"],
-"Caffè shakerato": ["Geschüttelter Eiskaffee", "Geschudde koffie", "Iced espresso", "Café frappé"],
-"Cioccolata": ["Schokolade", "Warme chocolademelk", "Hot chocolate", "Chocolat chaud"],
-"Cioccolata con panna": ["Schokolade mit Sahne", "Chocolademelk met slagroom", "Hot chocolate with cream", "Chocolat chaud à la crème fouettée"],
-"Tè": ["Tee", "Thee", "Tea", "Thé"],
-"Camomilla": ["Kamillentee", "Kamillethee", "Chamomile tea", "Camomille"],
-"Infuso dolce/fruttato": ["Süßer/fruchtiger Aufguss", "Zoete/fruitige infusie", "Sweet/fruity infusion", "Infusion douce/fruitée"],
-"Infuso amaro/erbe": ["Bitterer Aufguss/Kräuter", "Bittere infusie/kruiden", "Bitter/herbal infusion", "Infusion amère/aux herbes"],
-"Bevande": ["Getränke", "Dranken", "Drinks", "Boissons"],
-"Acqua 50 cl.": ["Wasser 50 cl", "Water 50 cl", "Water 50 cl", "Eau 50 cl"],
-"Acqua tonica": ["Tonic Water", "Tonic", "Tonic water", "Eau tonique"],
-"Tè freddo limone/pesca": ["Eistee Zitrone/Pfirsich", "IJsthee citroen/perzik", "Iced tea lemon/peach", "Thé glacé citron/pêche"],
-"Succhi di frutta": ["Fruchtsäfte", "Vruchtensappen", "Fruit juices", "Jus de fruits"],
-"Birre alla spina": ["Biere vom Fass", "Bier van de tap", "Draught beer", "Bières à la pression"],
-"Birre in bottiglia": ["Flaschenbiere", "Bieren op fles", "Bottled beer", "Bières en bouteille"],
-"Monchshof Bockbier rossa/ambrata 50 cl.": ["Mönchshof Bockbier rot/bernsteinfarben 50 cl", "Monchshof Bockbier rood/amber 50 cl", "Monchshof Bockbier red/amber 50 cl", "Monchshof Bockbier rousse/ambrée 50 cl"],
-"Aperitivi": ["Aperitifs", "Aperitieven", "Aperitifs", "Apéritifs"],
-"Martini bianco/rosso": ["Martini Bianco/Rosso", "Martini bianco/rosso", "Martini Bianco/Rosso", "Martini blanc/rouge"],
-"Aperol, prosecco e soda": ["Aperol, Prosecco und Sodawasser", "Aperol, prosecco en spuitwater", "Aperol, prosecco and soda", "Aperol, prosecco et soda"],
-"Bitter Campari, prosecco e soda": ["Bitter Campari, Prosecco und Soda", "Bitter Campari, prosecco en spuitwater", "Campari bitter, prosecco and soda", "Bitter Campari, prosecco et soda"],
-"Martini Bianco, prosecco e soda": ["Martini Bianco, Prosecco und Soda", "Martini Bianco, prosecco en spuitwater", "Martini Bianco, prosecco and soda", "Martini Bianco, prosecco et soda"],
-"Sambuco, prosecco, soda, lime e menta": ["Holunder, Prosecco, Sodawasser, Limette und Minze", "Vlierbloesem, prosecco, spuitwater, limoen en munt", "Elderflower, prosecco, soda water, lime and mint", "Sureau, prosecco, soda, citron vert et menthe"],
-"Limoncino, prosecco e soda": ["Limoncino, Prosecco und Sodawasser", "Limoncino, prosecco en spuitwater", "Limoncino, prosecco and soda", "Limoncino, prosecco et soda"],
-"Analcolici": ["Alkoholfreie Getränke", "Alcoholvrij", "Non-alcoholic drinks", "Sans alcool"],
-"Hugo analcolico, prosecco analcolico, soda": ["Hugo alkoholfrei, Prosecco alkoholfrei, Soda", "Alcoholvrije Hugo, alcoholvrije prosecco, spuitwater", "Non-alcoholic Hugo, non-alcoholic prosecco, soda", "Hugo sans alcool, prosecco sans alcool, soda"],
-"Aperol/Campari analcolico, prosecco analcolico, soda": ["Alkoholfreier Aperol/Campari, alkoholfreier Prosecco, Sodawasser", "Alcoholvrije Aperol/Campari, alcoholvrije prosecco, spuitwater", "Non-alcoholic Aperol/Campari, non-alcoholic prosecco, soda", "Aperol/Campari sans alcool, prosecco sans alcool, soda"],
-"Lime, menta, zucchero, Lemonsoda": ["Limette, Minze, Zucker, Lemonsoda", "Limoen, munt, suiker, Lemonsoda", "Lime, mint, sugar, Lemonsoda", "Citron vert, menthe, sucre, Lemonsoda"],
-"Gin analcolico, acqua tonica": ["Alkoholfreier Gin, Tonic Water", "Alcoholvrije gin, tonic", "Non-alcoholic gin, tonic water", "Gin sans alcool, eau tonique"],
-"Cocktail": ["Cocktails", "Cocktails", "Cocktails", "Cocktails"],
-"Martini rosso, Bitter Campari e soda": ["Martini Rosso, Bitter Campari und Sodawasser", "Martini Rosso, Bitter Campari en spuitwater", "Martini Rosso, Campari bitter and soda", "Martini rouge, Bitter Campari et soda"],
-"Gin, Bitter Campari, vermouth": ["Gin, Bitter Campari, Wermut", "Gin, Bitter Campari, vermout", "Gin, Campari bitter, vermouth", "Gin, Bitter Campari, vermouth"],
-"Tequila, succo d'arancia, granatina": ["Tequila, Orangensaft, Grenadine", "Tequila, sinaasappelsap, grenadine", "Tequila, orange juice, grenadine", "Tequila, jus d’orange, grenadine"],
-"Lime o fragola, vodka, soda": ["Limette oder Erdbeere, Wodka, Sodawasser", "Limoen of aardbei, wodka, spuitwater", "Lime or strawberry, vodka, soda", "Citron vert ou fraise, vodka, soda"],
-"Lime o fragola, cachaça, soda": ["Limette oder Erdbeere, Cachaça, Sodawasser", "Limoen of aardbei, cachaça, spuitwater", "Lime or strawberry, cachaça, soda", "Citron vert ou fraise, cachaça, soda"],
-"Rum bianco, lime, menta, zucchero, soda": ["Weißer Rum, Limette, Minze, Zucker, Soda", "Witte rum, limoen, munt, suiker, spuitwater", "White rum, lime, mint, sugar, soda", "Rhum blanc, citron vert, menthe, sucre, soda"],
-"Liquori": ["Liköre und Spirituosen", "Likeuren", "Liqueurs", "Liqueurs"],
-"Amari nazionali": ["Italienische Kräuterbitter", "Italiaanse bitters", "Italian bitter liqueurs", "Amers italiens"],
-"Grappe Marzadro": ["Grappa Marzadro", "Grappa Marzadro", "Marzadro grappas", "Grappas Marzadro"],
-"Grappe Marzadro Giare Riserva": ["Grappa Marzadro Giare Riserva", "Grappa Marzadro Giare Riserva", "Marzadro Giare Riserva grappas", "Grappas Marzadro Giare Riserva"],
-"Gelati": ["Eis", "IJs", "Ice cream", "Glaces"],
-"Coppa gelato": ["Eisbecher", "IJscoupe", "Ice cream cup", "Coupe de glace"],
-"3 gusti e panna": ["3 Sorten und Sahne", "3 smaken en slagroom", "3 flavours and whipped cream", "3 parfums et crème chantilly"],
-"Gelato al limone con prosecco o vodka": ["Zitroneneis mit Prosecco oder Wodka", "Citroenijs met prosecco of wodka", "Lemon ice cream with prosecco or vodka", "Glace au citron avec du prosecco ou de la vodka"],
-"Affogato al caffè": ["Affogato al caffè", "Affogato met koffie", "Coffee affogato", "Affogato au café"],
-"Gelato con caffè e panna montata": ["Eis mit Kaffee und Schlagsahne", "IJs met koffie en slagroom", "Ice cream with coffee and whipped cream", "Glace au café et crème fouettée"],
-"Affogato al cioccolato": ["Affogato mit Schokolade", "Affogato met chocolade", "Chocolate affogato", "Affogato au chocolat"],
-"Gelato con cioccolata calda e panna montata": ["Eis mit heißer Schokolade und Schlagsahne", "IJs met warme chocolade en slagroom", "Ice cream with hot chocolate and whipped cream", "Glace avec chocolat chaud et crème fouettée"],
-"Coppa Conca d'Oro": ["Coppa Conca d'Oro", "Coppa Conca d'Oro", "Coppa Conca d'Oro", "Coupe Conca d'Oro"],
-"Gelato alla vaniglia, fragole e panna montata": ["Vanilleeis, Erdbeeren und Schlagsahne", "Vanille-ijs, aardbeien en slagroom", "Vanilla ice cream, strawberries and whipped cream", "Glace à la vanille, fraises et crème fouettée"],
-"Coppa Black Cherry": ["Becher Black Cherry", "Coupe Black Cherry", "Black Cherry sundae", "Coupe Black Cherry"],
-"Vaniglia con amarene e panna montata": ["Vanilleeis mit Amarenakirschen und Schlagsahne", "Vanille met amarenekersen en slagroom", "Vanilla with black cherries and whipped cream", "Vanille aux griottes et crème fouettée"],
-"Snack bar": ["Snackbar", "Snackbar", "Snack bar", "Snack-bar"],
-"Dalle 8:00 alle 18:00: panini e insalate.": ["Von 8:00 bis 18:00 Uhr: Sandwiches und Salate.", "Van 8.00 tot 18.00 uur: broodjes en salades.", "From 8:00 a.m. to 6:00 p.m.: sandwiches and salads.", "De 8 h 00 à 18 h 00 : sandwichs et salades."],
-"Cotto e mozzarella": ["Kochschinken und Mozzarella", "Gekookte ham en mozzarella", "Cooked ham and mozzarella", "Jambon cuit et mozzarella"],
-"Pomodoro e mozzarella": ["Tomaten und Mozzarella", "Tomaat en mozzarella", "Tomato and mozzarella", "Tomate et mozzarella"],
-"Crudo e mozzarella": ["Rohschinken und Mozzarella", "Rauwe ham en mozzarella", "Cured ham and mozzarella", "Jambon cru et mozzarella"],
-"Cotto ed Edamer": ["Gekochter Schinken und Edamer", "Gekookte ham en Edammer kaas", "Cooked ham and Edam cheese", "Jambon cuit et Edam"],
-"Toast, pollo, insalata, pomodoro, bacon e maionese": ["Toast, Hühnchen, Salat, Tomate, Speck und Mayonnaise", "Toast, kip, sla, tomaat, spek en mayonaise", "Toast, chicken, lettuce, tomato, bacon and mayonnaise", "Pain grillé, poulet, salade, tomate, bacon et mayonnaise"],
-"Insalata greca": ["Griechischer Salat", "Griekse salade", "Greek salad", "Salade grecque"],
-"Lattuga, pomodoro, cipolla rossa, cetrioli, feta, olive": ["Kopfsalat, Tomaten, rote Zwiebeln, Gurken, Feta, Oliven", "Sla, tomaat, rode ui, komkommer, feta, olijven", "Lettuce, tomato, red onion, cucumbers, feta, olives", "Laitue, tomate, oignon rouge, concombre, feta, olives"],
-"Insalata mediterranea": ["Mediterraner Salat", "Mediterrane salade", "Mediterranean salad", "Salade méditerranéenne"],
-"Insalata verde, mozzarella di bufala, pomodori secchi, carciofi, olive taggiasche": ["Grüner Salat, Büffelmozzarella, getrocknete Tomaten, Artischocken, Taggiasca-Oliven", "Groene salade, buffelmozzarella, zongedroogde tomaten, artisjokken, Taggiasca-olijven", "Green salad, buffalo mozzarella, sun-dried tomatoes, artichokes, Taggiasca olives", "Salade verte, mozzarella de bufflonne, tomates séchées, artichauts, olives Taggiasca"],
-"Lattuga, pollo, crostini di pane, scaglie di parmigiano e salsa Caesar": ["Kopfsalat, Hähnchen, Croutons, Parmesanflocken und Caesar-Dressing", "Sla, kip, croutons, Parmezaanse kaasvlokken en Caesar-dressing", "Lettuce, chicken, croutons, Parmesan shavings and Caesar dressing", "Laitue, poulet, croûtons, copeaux de parmesan et sauce César"],
-"Insalata caprese": ["Caprese-Salat", "Caprese-salade", "Caprese salad", "Salade caprese"],
-"Pomodoro e mozzarella di bufala": ["Tomaten und Büffelmozzarella", "Tomaat en buffelmozzarella", "Tomato and buffalo mozzarella", "Tomate et mozzarella di bufala"],
-"Insalata Mama's": ["Mama's Salat", "Mama's salade", "Mama's salad", "Salade Mama's"],
-"Lattuga, tonno, uova sode, pomodori, patate, fagiolini*, acciughe e olive": ["Kopfsalat, Thunfisch, hartgekochte Eier, Tomaten, Kartoffeln, grüne Bohnen*, Sardellen und Oliven", "Sla, tonijn, hardgekookte eieren, tomaten, aardappelen, sperziebonen*, ansjovis en olijven", "Lettuce, tuna, hard-boiled eggs, tomatoes, potatoes, green beans*, anchovies and olives", "Laitue, thon, œufs durs, tomates, pommes de terre, haricots verts*, anchois et olives"],
-"Colazioni": ["Frühstück", "Ontbijt", "Breakfast", "Petits-déjeuners"],
-"Dalle 8:00 alle 10:30.": ["Von 8:00 bis 10:30 Uhr.", "Van 8.00 tot 10.30 uur.", "From 8:00 a.m. to 10:30 a.m.", "De 8 h 00 à 10 h 30."],
-"Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), uova strapazzate, bacon, pomodori, pane tostato, marmellata, burro e Nutella": ["Warmes und kaltes Getränk (Filterkaffee oder Cappuccino; Orangensaft, Apfelsaft oder ACE-Saft), Rührei, Speck, Tomaten, Toast, Marmelade, Butter und Nutella", "Warme en koude drank (filterkoffie of cappuccino; sinaasappelsap, appelsap of ACE-sap), roerei, spek, tomaten, geroosterd brood, jam, boter en Nutella", "Hot and cold beverage (Americano or cappuccino; orange, apple or ACE juice), scrambled eggs, bacon, tomatoes, toast, jam, butter and Nutella", "Boisson chaude et froide (café américain ou cappuccino ; jus d’orange, de pomme ou ACE), œufs brouillés, bacon, tomates, pain grillé, confiture, beurre et Nutella"],
-"Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), prosciutto cotto, formaggio, insalata, pomodori, frutta fresca, frutta sciroppata, pane tostato, marmellata, burro e Nutella": ["Warmes und kaltes Getränk (Filterkaffee oder Cappuccino; Orangensaft, Apfelsaft oder ACE-Saft), gekochter Schinken, Käse, Salat, Tomaten, frisches Obst, Obst in Sirup, Toast, Marmelade, Butter und Nutella", "Warme en koude drank (filterkoffie of cappuccino; sinaasappelsap, appelsap of ACE-sap), gekookte ham, kaas, sla, tomaten, vers fruit, fruit op siroop, geroosterd brood, jam, boter en Nutella", "Hot and cold beverage (Americano or cappuccino; orange, apple or ACE juice), cooked ham, cheese, salad, tomatoes, fresh fruit, fruit in syrup, toast, jam, butter and Nutella", "Boisson chaude et froide (café américain ou cappuccino ; jus d’orange, de pomme ou ACE), jambon cuit, fromage, salade, tomates, fruits frais, fruits au sirop, pain grillé, confiture, beurre et Nutella"],
-"Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), pane tostato, marmellata, burro e Nutella": ["Warmes und kaltes Getränk (Filterkaffee oder Cappuccino; Orangensaft, Apfelsaft oder ACE-Saft), Toast, Marmelade, Butter und Nutella", "Warme en koude drank (filterkoffie of cappuccino; sinaasappelsap, appelsap of ACE-sap), geroosterd brood, jam, boter en Nutella", "Hot and cold beverage (Americano or cappuccino; orange, apple or ACE juice), toast, jam, butter and Nutella", "Boisson chaude et froide (café américain ou cappuccino ; jus d’orange, de pomme ou ACE), pain grillé, confiture, beurre et Nutella"]
+"Caffetteria": [
+"Kaffeebar",
+"Koffie",
+"Coffee",
+"Cafés"
+],
+"Caffè espresso": [
+"Espresso",
+"Espresso",
+"Espresso",
+"Café expresso"
+],
+"Caffè decaffeinato": [
+"Entkoffeinierter Espresso",
+"Cafeïnevrije koffie",
+"Decaffeinated coffee",
+"Café décaféiné"
+],
+"Caffè corretto": [
+"Espresso mit Schuss",
+"Koffie met likeur",
+"Liqueur coffee",
+"Café arrosé"
+],
+"Caffè americano": [
+"Filterkaffee",
+"Caffè americano",
+"Americano",
+"Café américain"
+],
+"Caffè d'orzo": [
+"Gerstenkaffee",
+"Gerstekoffie",
+"Barley coffee",
+"Café d'orge"
+],
+"Maxi cappuccino": [
+"Maxi-Cappuccino",
+"Maxi cappuccino",
+"Maxi cappuccino",
+"Maxi cappuccino"
+],
+"Doppio cappuccino": [
+"Doppelter Cappuccino",
+"Dubbele cappuccino",
+"Double cappuccino",
+"Double cappuccino"
+],
+"Cappuccino decaffeinato": [
+"Cappuccino koffeinfrei",
+"Cappuccino zonder cafeïne",
+"Decaf cappuccino",
+"Cappuccino décaféiné"
+],
+"Caffè marocchino": [
+"Marokkanischer Kaffee",
+"Marokkaanse koffie",
+"Moroccan coffee",
+"Café marocain"
+],
+"Caffè con gelato": [
+"Kaffee mit Eis",
+"Koffie met ijs",
+"Coffee with ice cream",
+"Café avec de la glace"
+],
+"Caffè shakerato": [
+"Geschüttelter Eiskaffee",
+"Geschudde koffie",
+"Iced espresso",
+"Café frappé"
+],
+"Cioccolata": [
+"Schokolade",
+"Warme chocolademelk",
+"Hot chocolate",
+"Chocolat chaud"
+],
+"Cioccolata con panna": [
+"Schokolade mit Sahne",
+"Chocolademelk met slagroom",
+"Hot chocolate with cream",
+"Chocolat chaud à la crème fouettée"
+],
+"Tè": [
+"Tee",
+"Thee",
+"Tea",
+"Thé"
+],
+"Camomilla": [
+"Kamillentee",
+"Kamillethee",
+"Chamomile tea",
+"Camomille"
+],
+"Infuso dolce/fruttato": [
+"Süßer/fruchtiger Aufguss",
+"Zoete/fruitige infusie",
+"Sweet/fruity infusion",
+"Infusion douce/fruitée"
+],
+"Infuso amaro/erbe": [
+"Bitterer Aufguss/Kräuter",
+"Bittere infusie/kruiden",
+"Bitter/herbal infusion",
+"Infusion amère/aux herbes"
+],
+"Bevande": [
+"Getränke",
+"Dranken",
+"Drinks",
+"Boissons"
+],
+"Acqua 50 cl.": [
+"Wasser 50 cl",
+"Water 50 cl",
+"Water 50 cl",
+"Eau 50 cl"
+],
+"Acqua tonica": [
+"Tonic Water",
+"Tonic",
+"Tonic water",
+"Eau tonique"
+],
+"Tè freddo limone/pesca": [
+"Eistee Zitrone/Pfirsich",
+"IJsthee citroen/perzik",
+"Iced tea lemon/peach",
+"Thé glacé citron/pêche"
+],
+"Succhi di frutta": [
+"Fruchtsäfte",
+"Vruchtensappen",
+"Fruit juices",
+"Jus de fruits"
+],
+"Birre alla spina": [
+"Biere vom Fass",
+"Bier van de tap",
+"Draught beer",
+"Bières à la pression"
+],
+"Birre in bottiglia": [
+"Flaschenbiere",
+"Bieren op fles",
+"Bottled beer",
+"Bières en bouteille"
+],
+"Aperitivi": [
+"Aperitifs",
+"Aperitieven",
+"Aperitifs",
+"Apéritifs"
+],
+"Martini bianco/rosso": [
+"Martini Bianco/Rosso",
+"Martini bianco/rosso",
+"Martini Bianco/Rosso",
+"Martini blanc/rouge"
+],
+"Aperol, prosecco e soda": [
+"Aperol, Prosecco und Sodawasser",
+"Aperol, prosecco en spuitwater",
+"Aperol, prosecco and soda",
+"Aperol, prosecco et soda"
+],
+"Bitter Campari, prosecco e soda": [
+"Bitter Campari, Prosecco und Soda",
+"Bitter Campari, prosecco en spuitwater",
+"Campari bitter, prosecco and soda",
+"Bitter Campari, prosecco et soda"
+],
+"Martini Bianco, prosecco e soda": [
+"Martini Bianco, Prosecco und Soda",
+"Martini Bianco, prosecco en spuitwater",
+"Martini Bianco, prosecco and soda",
+"Martini Bianco, prosecco et soda"
+],
+"Sambuco, prosecco, soda, lime e menta": [
+"Holunder, Prosecco, Sodawasser, Limette und Minze",
+"Vlierbloesem, prosecco, spuitwater, limoen en munt",
+"Elderflower, prosecco, soda water, lime and mint",
+"Sureau, prosecco, soda, citron vert et menthe"
+],
+"Limoncino, prosecco e soda": [
+"Limoncino, Prosecco und Sodawasser",
+"Limoncino, prosecco en spuitwater",
+"Limoncino, prosecco and soda",
+"Limoncino, prosecco et soda"
+],
+"Analcolici": [
+"Alkoholfreie Getränke",
+"Alcoholvrij",
+"Non-alcoholic drinks",
+"Sans alcool"
+],
+"Hugo analcolico, prosecco analcolico, soda": [
+"Hugo alkoholfrei, Prosecco alkoholfrei, Soda",
+"Alcoholvrije Hugo, alcoholvrije prosecco, spuitwater",
+"Non-alcoholic Hugo, non-alcoholic prosecco, soda",
+"Hugo sans alcool, prosecco sans alcool, soda"
+],
+"Aperol/Campari analcolico, prosecco analcolico, soda": [
+"Alkoholfreier Aperol/Campari, alkoholfreier Prosecco, Sodawasser",
+"Alcoholvrije Aperol/Campari, alcoholvrije prosecco, spuitwater",
+"Non-alcoholic Aperol/Campari, non-alcoholic prosecco, soda",
+"Aperol/Campari sans alcool, prosecco sans alcool, soda"
+],
+"Lime, menta, zucchero, Lemonsoda": [
+"Limette, Minze, Zucker, Lemonsoda",
+"Limoen, munt, suiker, Lemonsoda",
+"Lime, mint, sugar, Lemonsoda",
+"Citron vert, menthe, sucre, Lemonsoda"
+],
+"Gin analcolico, acqua tonica": [
+"Alkoholfreier Gin, Tonic Water",
+"Alcoholvrije gin, tonic",
+"Non-alcoholic gin, tonic water",
+"Gin sans alcool, eau tonique"
+],
+"Cocktail": [
+"Cocktails",
+"Cocktails",
+"Cocktails",
+"Cocktails"
+],
+"Martini rosso, Bitter Campari e soda": [
+"Martini Rosso, Bitter Campari und Sodawasser",
+"Martini Rosso, Bitter Campari en spuitwater",
+"Martini Rosso, Campari bitter and soda",
+"Martini rouge, Bitter Campari et soda"
+],
+"Gin, Bitter Campari, vermouth": [
+"Gin, Bitter Campari, Wermut",
+"Gin, Bitter Campari, vermout",
+"Gin, Campari bitter, vermouth",
+"Gin, Bitter Campari, vermouth"
+],
+"Tequila, succo d'arancia, granatina": [
+"Tequila, Orangensaft, Grenadine",
+"Tequila, sinaasappelsap, grenadine",
+"Tequila, orange juice, grenadine",
+"Tequila, jus d’orange, grenadine"
+],
+"Lime o fragola, vodka, soda": [
+"Limette oder Erdbeere, Wodka, Sodawasser",
+"Limoen of aardbei, wodka, spuitwater",
+"Lime or strawberry, vodka, soda",
+"Citron vert ou fraise, vodka, soda"
+],
+"Lime o fragola, cachaça, soda": [
+"Limette oder Erdbeere, Cachaça, Sodawasser",
+"Limoen of aardbei, cachaça, spuitwater",
+"Lime or strawberry, cachaça, soda",
+"Citron vert ou fraise, cachaça, soda"
+],
+"Rum bianco, lime, menta, zucchero, soda": [
+"Weißer Rum, Limette, Minze, Zucker, Soda",
+"Witte rum, limoen, munt, suiker, spuitwater",
+"White rum, lime, mint, sugar, soda",
+"Rhum blanc, citron vert, menthe, sucre, soda"
+],
+"Liquori": [
+"Liköre und Spirituosen",
+"Likeuren",
+"Liqueurs",
+"Liqueurs"
+],
+"Amari nazionali": [
+"Italienische Kräuterbitter",
+"Italiaanse bitters",
+"Italian bitter liqueurs",
+"Amers italiens"
+],
+"Grappe Marzadro": [
+"Grappa Marzadro",
+"Grappa Marzadro",
+"Marzadro grappas",
+"Grappas Marzadro"
+],
+"Grappe Marzadro Giare Riserva": [
+"Grappa Marzadro Giare Riserva",
+"Grappa Marzadro Giare Riserva",
+"Marzadro Giare Riserva grappas",
+"Grappas Marzadro Giare Riserva"
+],
+"Gelati": [
+"Eis",
+"IJs",
+"Ice cream",
+"Glaces"
+],
+"Coppa gelato": [
+"Eisbecher",
+"IJscoupe",
+"Ice cream cup",
+"Coupe de glace"
+],
+"3 gusti e panna": [
+"3 Sorten und Sahne",
+"3 smaken en slagroom",
+"3 flavours and whipped cream",
+"3 parfums et crème chantilly"
+],
+"Gelato al limone con prosecco o vodka": [
+"Zitroneneis mit Prosecco oder Wodka",
+"Citroenijs met prosecco of wodka",
+"Lemon ice cream with prosecco or vodka",
+"Glace au citron avec du prosecco ou de la vodka"
+],
+"Affogato al caffè": [
+"Affogato al caffè",
+"Affogato met koffie",
+"Coffee affogato",
+"Affogato au café"
+],
+"Gelato con caffè e panna montata": [
+"Eis mit Kaffee und Schlagsahne",
+"IJs met koffie en slagroom",
+"Ice cream with coffee and whipped cream",
+"Glace au café et crème fouettée"
+],
+"Affogato al cioccolato": [
+"Affogato mit Schokolade",
+"Affogato met chocolade",
+"Chocolate affogato",
+"Affogato au chocolat"
+],
+"Gelato con cioccolata calda e panna montata": [
+"Eis mit heißer Schokolade und Schlagsahne",
+"IJs met warme chocolade en slagroom",
+"Ice cream with hot chocolate and whipped cream",
+"Glace avec chocolat chaud et crème fouettée"
+],
+"Coppa Conca d'Oro": [
+"Coppa Conca d'Oro",
+"Coppa Conca d'Oro",
+"Coppa Conca d'Oro",
+"Coupe Conca d'Oro"
+],
+"Gelato alla vaniglia, fragole e panna montata": [
+"Vanilleeis, Erdbeeren und Schlagsahne",
+"Vanille-ijs, aardbeien en slagroom",
+"Vanilla ice cream, strawberries and whipped cream",
+"Glace à la vanille, fraises et crème fouettée"
+],
+"Coppa Black Cherry": [
+"Becher Black Cherry",
+"Coupe Black Cherry",
+"Black Cherry sundae",
+"Coupe Black Cherry"
+],
+"Vaniglia con amarene e panna montata": [
+"Vanilleeis mit Amarenakirschen und Schlagsahne",
+"Vanille met amarenekersen en slagroom",
+"Vanilla with black cherries and whipped cream",
+"Vanille aux griottes et crème fouettée"
+],
+"Snack bar": [
+"Snackbar",
+"Snackbar",
+"Snack bar",
+"Snack-bar"
+],
+"Dalle 8:00 alle 18:00: panini e insalate.": [
+"Von 8:00 bis 18:00 Uhr: Sandwiches und Salate.",
+"Van 8.00 tot 18.00 uur: broodjes en salades.",
+"From 8:00 a.m. to 6:00 p.m.: sandwiches and salads.",
+"De 8 h 00 à 18 h 00 : sandwichs et salades."
+],
+"Cotto e mozzarella": [
+"Kochschinken und Mozzarella",
+"Gekookte ham en mozzarella",
+"Cooked ham and mozzarella",
+"Jambon cuit et mozzarella"
+],
+"Pomodoro e mozzarella": [
+"Tomaten und Mozzarella",
+"Tomaat en mozzarella",
+"Tomato and mozzarella",
+"Tomate et mozzarella"
+],
+"Crudo e mozzarella": [
+"Rohschinken und Mozzarella",
+"Rauwe ham en mozzarella",
+"Cured ham and mozzarella",
+"Jambon cru et mozzarella"
+],
+"Cotto ed Edamer": [
+"Gekochter Schinken und Edamer",
+"Gekookte ham en Edammer kaas",
+"Cooked ham and Edam cheese",
+"Jambon cuit et Edam"
+],
+"Toast, pollo, insalata, pomodoro, bacon e maionese": [
+"Toast, Hühnchen, Salat, Tomate, Speck und Mayonnaise",
+"Toast, kip, sla, tomaat, spek en mayonaise",
+"Toast, chicken, lettuce, tomato, bacon and mayonnaise",
+"Pain grillé, poulet, salade, tomate, bacon et mayonnaise"
+],
+"Insalata greca": [
+"Griechischer Salat",
+"Griekse salade",
+"Greek salad",
+"Salade grecque"
+],
+"Lattuga, pomodoro, cipolla rossa, cetrioli, feta, olive": [
+"Kopfsalat, Tomaten, rote Zwiebeln, Gurken, Feta, Oliven",
+"Sla, tomaat, rode ui, komkommer, feta, olijven",
+"Lettuce, tomato, red onion, cucumbers, feta, olives",
+"Laitue, tomate, oignon rouge, concombre, feta, olives"
+],
+"Insalata mediterranea": [
+"Mediterraner Salat",
+"Mediterrane salade",
+"Mediterranean salad",
+"Salade méditerranéenne"
+],
+"Insalata verde, mozzarella di bufala, pomodori secchi, carciofi, olive taggiasche": [
+"Grüner Salat, Büffelmozzarella, getrocknete Tomaten, Artischocken, Taggiasca-Oliven",
+"Groene salade, buffelmozzarella, zongedroogde tomaten, artisjokken, Taggiasca-olijven",
+"Green salad, buffalo mozzarella, sun-dried tomatoes, artichokes, Taggiasca olives",
+"Salade verte, mozzarella de bufflonne, tomates séchées, artichauts, olives Taggiasca"
+],
+"Lattuga, pollo, crostini di pane, scaglie di parmigiano e salsa Caesar": [
+"Kopfsalat, Hähnchen, Croutons, Parmesanflocken und Caesar-Dressing",
+"Sla, kip, croutons, Parmezaanse kaasvlokken en Caesar-dressing",
+"Lettuce, chicken, croutons, Parmesan shavings and Caesar dressing",
+"Laitue, poulet, croûtons, copeaux de parmesan et sauce César"
+],
+"Insalata caprese": [
+"Caprese-Salat",
+"Caprese-salade",
+"Caprese salad",
+"Salade caprese"
+],
+"Pomodoro e mozzarella di bufala": [
+"Tomaten und Büffelmozzarella",
+"Tomaat en buffelmozzarella",
+"Tomato and buffalo mozzarella",
+"Tomate et mozzarella di bufala"
+],
+"Insalata Mama's": [
+"Mama's Salat",
+"Mama's salade",
+"Mama's salad",
+"Salade Mama's"
+],
+"Lattuga, tonno, uova sode, pomodori, patate, fagiolini*, acciughe e olive": [
+"Kopfsalat, Thunfisch, hartgekochte Eier, Tomaten, Kartoffeln, grüne Bohnen*, Sardellen und Oliven",
+"Sla, tonijn, hardgekookte eieren, tomaten, aardappelen, sperziebonen*, ansjovis en olijven",
+"Lettuce, tuna, hard-boiled eggs, tomatoes, potatoes, green beans*, anchovies and olives",
+"Laitue, thon, œufs durs, tomates, pommes de terre, haricots verts*, anchois et olives"
+],
+"Colazioni": [
+"Frühstück",
+"Ontbijt",
+"Breakfast",
+"Petits-déjeuners"
+],
+"Dalle 8:00 alle 10:30.": [
+"Von 8:00 bis 10:30 Uhr.",
+"Van 8.00 tot 10.30 uur.",
+"From 8:00 a.m. to 10:30 a.m.",
+"De 8 h 00 à 10 h 30."
+],
+"Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), uova strapazzate, bacon, pomodori, pane tostato, marmellata, burro e Nutella": [
+"Warmes und kaltes Getränk (Filterkaffee oder Cappuccino; Orangensaft, Apfelsaft oder ACE-Saft), Rührei, Speck, Tomaten, Toast, Marmelade, Butter und Nutella",
+"Warme en koude drank (filterkoffie of cappuccino; sinaasappelsap, appelsap of ACE-sap), roerei, spek, tomaten, geroosterd brood, jam, boter en Nutella",
+"Hot and cold beverage (Americano or cappuccino; orange, apple or ACE juice), scrambled eggs, bacon, tomatoes, toast, jam, butter and Nutella",
+"Boisson chaude et froide (café américain ou cappuccino ; jus d’orange, de pomme ou ACE), œufs brouillés, bacon, tomates, pain grillé, confiture, beurre et Nutella"
+],
+"Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), prosciutto cotto, formaggio, insalata, pomodori, frutta fresca, frutta sciroppata, pane tostato, marmellata, burro e Nutella": [
+"Warmes und kaltes Getränk (Filterkaffee oder Cappuccino; Orangensaft, Apfelsaft oder ACE-Saft), gekochter Schinken, Käse, Salat, Tomaten, frisches Obst, Obst in Sirup, Toast, Marmelade, Butter und Nutella",
+"Warme en koude drank (filterkoffie of cappuccino; sinaasappelsap, appelsap of ACE-sap), gekookte ham, kaas, sla, tomaten, vers fruit, fruit op siroop, geroosterd brood, jam, boter en Nutella",
+"Hot and cold beverage (Americano or cappuccino; orange, apple or ACE juice), cooked ham, cheese, salad, tomatoes, fresh fruit, fruit in syrup, toast, jam, butter and Nutella",
+"Boisson chaude et froide (café américain ou cappuccino ; jus d’orange, de pomme ou ACE), jambon cuit, fromage, salade, tomates, fruits frais, fruits au sirop, pain grillé, confiture, beurre et Nutella"
+],
+"Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), pane tostato, marmellata, burro e Nutella": [
+"Warmes und kaltes Getränk (Filterkaffee oder Cappuccino; Orangensaft, Apfelsaft oder ACE-Saft), Toast, Marmelade, Butter und Nutella",
+"Warme en koude drank (filterkoffie of cappuccino; sinaasappelsap, appelsap of ACE-sap), geroosterd brood, jam, boter en Nutella",
+"Hot and cold beverage (Americano or cappuccino; orange, apple or ACE juice), toast, jam, butter and Nutella",
+"Boisson chaude et froide (café américain ou cappuccino ; jus d’orange, de pomme ou ACE), pain grillé, confiture, beurre et Nutella"
+],
+"Mönchshof Bockbier rossa/ambrata 50 cl.": [
+"Mönchshof Bockbier rot/bernsteinfarben 50 cl",
+"Mönchshof Bockbier rood/amber 50 cl",
+"Mönchshof Bockbier red/amber 50 cl",
+"Mönchshof Bockbier rousse/ambrée 50 cl"
+],
+"Prezzo secondo la bottiglia": [
+"Preis je nach Flasche",
+"Prijs afhankelijk van de fles",
+"Price depends on the bottle",
+"Prix selon la bouteille"
+]
 }

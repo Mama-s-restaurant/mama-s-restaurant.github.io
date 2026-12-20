@@ -1,61 +1,777 @@
-{"sections": [
- {"name": "Caffetteria", "items": [
-  ["Caffè espresso", "", 1.20], ["Caffè decaffeinato", "", 1.70], ["Caffè corretto", "", 2.00], ["Caffè americano", "", 1.50],
-  ["Caffè d'orzo", "", 1.70], ["Cappuccino", "", 2.00, {"keep": 1}], ["Maxi cappuccino", "Doppio cappuccino", 5.00],
-  ["Cappuccino decaffeinato", "", 2.50], ["Caffè marocchino", "", 2.70], ["Caffè con gelato", "", 3.00],
-  ["Caffè shakerato", "", 3.00], ["Latte macchiato", "", 3.00, {"keep": 1}], ["Cioccolata", "", 3.50],
-  ["Cioccolata con panna", "", 4.00], ["Tè", "", 2.00], ["Camomilla", "", 2.00],
-  ["Infuso dolce/fruttato", "", 2.00], ["Infuso amaro/erbe", "", 2.00]]},
- {"name": "Bevande", "items": [
-  ["Acqua 50 cl.", "", 2.00], ["Coca Cola", "", 3.00, {"keep": 1}], ["Fanta", "", 3.00, {"keep": 1}], ["Sprite", "", 3.00, {"keep": 1}],
-  ["Acqua tonica", "", 3.00], ["Lemonsoda", "", 3.00, {"keep": 1}], ["Tè freddo limone/pesca", "", 3.00], ["Succhi di frutta", "", 3.00]]},
- {"name": "Birre alla spina", "items": [
-  ["Angelo Poretti 20 cl.", "", 3.00, {"keep": 1}], ["Angelo Poretti 40 cl.", "", 5.00, {"keep": 1}],
-  ["Grimbergen Blanche 25 cl.", "", 3.50, {"keep": 1}], ["Grimbergen Blanche 50 cl.", "", 6.50, {"keep": 1}],
-  ["Tucher Weizen 30 cl.", "", 3.50, {"keep": 1}], ["Tucher Weizen 50 cl.", "", 6.50, {"keep": 1}]]},
- {"name": "Birre in bottiglia", "items": [
-  ["Genesi Pilsner 50 cl.", "", 6.50, {"keep": 1}], ["Caparbia American Pale Ale 50 cl.", "", 6.50, {"keep": 1}],
-  ["Calipsa Indian Pale Ale 50 cl.", "", 6.50, {"keep": 1}], ["Monchshof Bockbier rossa/ambrata 50 cl.", "", 6.50],
-  ["Monchshof Radler lemon 50 cl.", "", 6.50, {"keep": 1}], ["Kapuzinr Weissbier 50 cl.", "", 6.50, {"keep": 1}],
-  ["Angelo Poretti Zero 33 cl.", "", 4.00, {"keep": 1}]]},
- {"name": "Aperitivi", "items": [
-  ["Martini bianco/rosso", "", 4.00], ["Campari soda", "", 4.00, {"keep": 1}],
-  ["Aperol spritz", "Aperol, prosecco e soda", 6.50, {"keep": 1}], ["Campari spritz", "Bitter Campari, prosecco e soda", 6.50, {"keep": 1}],
-  ["Martini Royal", "Martini Bianco, prosecco e soda", 6.50, {"keep": 1}], ["Hugo spritz", "Sambuco, prosecco, soda, lime e menta", 6.50, {"keep": 1}],
-  ["Limoncino spritz", "Limoncino, prosecco e soda", 6.50, {"keep": 1}]]},
- {"name": "Analcolici", "items": [
-  ["Crodino", "", 3.00, {"keep": 1}], ["Hugolino", "Hugo analcolico, prosecco analcolico, soda", 6.50, {"keep": 1}],
-  ["Virgin spritz", "Aperol/Campari analcolico, prosecco analcolico, soda", 6.50, {"keep": 1}],
-  ["Virgin mojito", "Lime, menta, zucchero, Lemonsoda", 6.50, {"keep": 1}], ["Virgin tonic", "Gin analcolico, acqua tonica", 6.50, {"keep": 1}]]},
- {"name": "Cocktail", "items": [
-  ["Americano", "Martini rosso, Bitter Campari e soda", 6.00, {"keep": 1}], ["Negroni", "Gin, Bitter Campari, vermouth", 7.00, {"keep": 1}],
-  ["Vodka lemon/orange", "", 7.00, {"keep": 1}], ["Gin tonic", "", 7.00, {"keep": 1, "price_text": "€ 7 / € 8"}],
-  ["Cuba libre", "", 7.00, {"keep": 1}], ["Tequila sunrise", "Tequila, succo d'arancia, granatina", 7.00, {"keep": 1}],
-  ["Caipiroska", "Lime o fragola, vodka, soda", 8.00, {"keep": 1}], ["Caipirinha", "Lime o fragola, cachaça, soda", 8.00, {"keep": 1}],
-  ["Mojito", "Rum bianco, lime, menta, zucchero, soda", 8.00, {"keep": 1}]]},
- {"name": "Liquori", "items": [
-  ["Amari nazionali", "", 4.00], ["Grappe Marzadro", "", 5.00], ["Grappe Marzadro Giare Riserva", "", 7.00],
-  ["Limoncino", "", 4.00, {"keep": 1}], ["Baileys", "", 4.00, {"keep": 1}], ["Vodka", "", 4.00, {"keep": 1}],
-  ["Brandy", "", 4.00, {"keep": 1, "price_text": "€ 4 / € 7"}], ["Cognac", "", 5.00, {"keep": 1, "price_text": "€ 5 / € 8"}],
-  ["Rum", "", 5.00, {"keep": 1, "price_text": "€ 5 / € 8"}], ["Whiskey", "", 5.00, {"keep": 1, "price_text": "€ 5 / € 8"}]]},
- {"name": "Gelati", "items": [
-  ["Coppa gelato", "3 gusti e panna", 6.00, {"all": [7]}], ["Sgroppino", "Gelato al limone con prosecco o vodka", 7.00, {"keep": 1, "all": [12]}],
-  ["Affogato al caffè", "Gelato con caffè e panna montata", 8.00, {"all": [7]}],
-  ["Affogato al cioccolato", "Gelato con cioccolata calda e panna montata", 8.00, {"all": [7]}],
-  ["Coppa Conca d'Oro", "Gelato alla vaniglia, fragole e panna montata", 8.00, {"all": [7]}],
-  ["Coppa Black Cherry", "Vaniglia con amarene e panna montata", 8.00, {"all": [7]}],
-  ["Smoothie", "", 5.00, {"keep": 1, "all": [7], "frozen": 1}]]},
- {"name": "Snack bar", "note": "Dalle 8:00 alle 18:00: panini e insalate.", "items": [
-  ["Modena", "Cotto e mozzarella", 7.00, {"keep": 1, "all": [1, 7]}], ["Capri", "Pomodoro e mozzarella", 7.00, {"keep": 1, "all": [1, 7]}],
-  ["Parma", "Crudo e mozzarella", 7.00, {"keep": 1, "all": [1, 7]}], ["Feriolo maxi toast", "Cotto ed Edamer", 6.00, {"keep": 1, "all": [1, 7]}],
-  ["Club sandwich", "Toast, pollo, insalata, pomodoro, bacon e maionese", 12.00, {"keep": 1, "all": [1, 3]}],
-  ["Insalata greca", "Lattuga, pomodoro, cipolla rossa, cetrioli, feta, olive", 12.00, {"all": [7]}],
-  ["Insalata mediterranea", "Insalata verde, mozzarella di bufala, pomodori secchi, carciofi, olive taggiasche", 12.00, {"all": [7]}],
-  ["Caesar salad", "Lattuga, pollo, crostini di pane, scaglie di parmigiano e salsa Caesar", 12.00, {"keep": 1, "all": [1, 3, 4, 7, 9]}],
-  ["Insalata caprese", "Pomodoro e mozzarella di bufala", 10.00, {"all": [7]}],
-  ["Insalata Mama's", "Lattuga, tonno, uova sode, pomodori, patate, fagiolini*, acciughe e olive", 13.00, {"all": [3, 4]}]]},
- {"name": "Colazioni", "note": "Dalle 8:00 alle 10:30.", "items": [
-  ["English breakfast", "Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), uova strapazzate, bacon, pomodori, pane tostato, marmellata, burro e Nutella", 11.00, {"keep": 1, "all": [1, 3, 7]}],
-  ["Continental breakfast", "Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), prosciutto cotto, formaggio, insalata, pomodori, frutta fresca, frutta sciroppata, pane tostato, marmellata, burro e Nutella", 11.00, {"keep": 1, "all": [1, 7]}],
-  ["Italian breakfast", "Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), pane tostato, marmellata, burro e Nutella", 6.00, {"keep": 1, "all": [1, 7]}]]}
-]}
+{
+ "sections": [
+  {
+   "name": "Caffetteria",
+   "items": [
+    [
+     "Caffè espresso",
+     "",
+     1.2
+    ],
+    [
+     "Caffè decaffeinato",
+     "",
+     1.7
+    ],
+    [
+     "Caffè corretto",
+     "",
+     2.0
+    ],
+    [
+     "Caffè americano",
+     "",
+     1.5
+    ],
+    [
+     "Caffè d'orzo",
+     "",
+     1.7
+    ],
+    [
+     "Cappuccino",
+     "",
+     2.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Maxi cappuccino",
+     "Doppio cappuccino",
+     5.0
+    ],
+    [
+     "Cappuccino decaffeinato",
+     "",
+     2.5
+    ],
+    [
+     "Caffè marocchino",
+     "",
+     2.7
+    ],
+    [
+     "Caffè con gelato",
+     "",
+     3.0
+    ],
+    [
+     "Caffè shakerato",
+     "",
+     3.0
+    ],
+    [
+     "Latte macchiato",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Cioccolata",
+     "",
+     3.5
+    ],
+    [
+     "Cioccolata con panna",
+     "",
+     4.0
+    ],
+    [
+     "Tè",
+     "",
+     2.0
+    ],
+    [
+     "Camomilla",
+     "",
+     2.0
+    ],
+    [
+     "Infuso dolce/fruttato",
+     "",
+     2.0
+    ],
+    [
+     "Infuso amaro/erbe",
+     "",
+     2.0
+    ]
+   ]
+  },
+  {
+   "name": "Bevande",
+   "items": [
+    [
+     "Acqua 50 cl.",
+     "",
+     2.0
+    ],
+    [
+     "Coca Cola",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Fanta",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Sprite",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Acqua tonica",
+     "",
+     3.0
+    ],
+    [
+     "Lemonsoda",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Tè freddo limone/pesca",
+     "",
+     3.0
+    ],
+    [
+     "Succhi di frutta",
+     "",
+     3.0
+    ]
+   ]
+  },
+  {
+   "name": "Birre alla spina",
+   "items": [
+    [
+     "Angelo Poretti 20 cl.",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Angelo Poretti 40 cl.",
+     "",
+     5.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Grimbergen Blanche 25 cl.",
+     "",
+     3.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Grimbergen Blanche 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Tucher Weizen 30 cl.",
+     "",
+     3.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Tucher Weizen 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Birre in bottiglia",
+   "items": [
+    [
+     "Genesi Pilsner 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Caparbia American Pale Ale 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Calipsa Indian Pale Ale 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Mönchshof Bockbier rossa/ambrata 50 cl.",
+     "",
+     6.5
+    ],
+    [
+     "Mönchshof Radler lemon 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Kapuziner Weissbier 50 cl.",
+     "",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Angelo Poretti Zero 33 cl.",
+     "",
+     4.0,
+     {
+      "keep": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Aperitivi",
+   "items": [
+    [
+     "Martini bianco/rosso",
+     "",
+     4.0
+    ],
+    [
+     "Campari soda",
+     "",
+     4.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Aperol spritz",
+     "Aperol, prosecco e soda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Campari spritz",
+     "Bitter Campari, prosecco e soda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Martini Royal",
+     "Martini Bianco, prosecco e soda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Hugo spritz",
+     "Sambuco, prosecco, soda, lime e menta",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Limoncino spritz",
+     "Limoncino, prosecco e soda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Analcolici",
+   "items": [
+    [
+     "Crodino",
+     "",
+     3.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Hugolino",
+     "Hugo analcolico, prosecco analcolico, soda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Virgin spritz",
+     "Aperol/Campari analcolico, prosecco analcolico, soda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Virgin mojito",
+     "Lime, menta, zucchero, Lemonsoda",
+     6.5,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Virgin tonic",
+     "Gin analcolico, acqua tonica",
+     6.5,
+     {
+      "keep": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Cocktail",
+   "items": [
+    [
+     "Americano",
+     "Martini rosso, Bitter Campari e soda",
+     6.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Negroni",
+     "Gin, Bitter Campari, vermouth",
+     7.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Vodka lemon/orange",
+     "",
+     7.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Gin tonic",
+     "Prezzo secondo la bottiglia",
+     7.0,
+     {
+      "keep": 1,
+      "price_text": "€ 7 – € 8"
+     }
+    ],
+    [
+     "Cuba libre",
+     "",
+     7.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Tequila sunrise",
+     "Tequila, succo d'arancia, granatina",
+     7.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Caipiroska",
+     "Lime o fragola, vodka, soda",
+     8.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Caipirinha",
+     "Lime o fragola, cachaça, soda",
+     8.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Mojito",
+     "Rum bianco, lime, menta, zucchero, soda",
+     8.0,
+     {
+      "keep": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Liquori",
+   "items": [
+    [
+     "Amari nazionali",
+     "",
+     4.0
+    ],
+    [
+     "Grappe Marzadro",
+     "",
+     5.0
+    ],
+    [
+     "Grappe Marzadro Giare Riserva",
+     "",
+     7.0
+    ],
+    [
+     "Limoncino",
+     "",
+     4.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Baileys",
+     "",
+     4.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Vodka",
+     "",
+     4.0,
+     {
+      "keep": 1
+     }
+    ],
+    [
+     "Brandy",
+     "Prezzo secondo la bottiglia",
+     4.0,
+     {
+      "keep": 1,
+      "price_text": "€ 4 – € 7"
+     }
+    ],
+    [
+     "Cognac",
+     "Prezzo secondo la bottiglia",
+     5.0,
+     {
+      "keep": 1,
+      "price_text": "€ 5 – € 8"
+     }
+    ],
+    [
+     "Rum",
+     "Prezzo secondo la bottiglia",
+     5.0,
+     {
+      "keep": 1,
+      "price_text": "€ 5 – € 8"
+     }
+    ],
+    [
+     "Whiskey",
+     "Prezzo secondo la bottiglia",
+     5.0,
+     {
+      "keep": 1,
+      "price_text": "€ 5 – € 8"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Gelati",
+   "items": [
+    [
+     "Coppa gelato",
+     "3 gusti e panna",
+     6.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Sgroppino",
+     "Gelato al limone con prosecco o vodka",
+     7.0,
+     {
+      "keep": 1,
+      "all": [
+       12
+      ]
+     }
+    ],
+    [
+     "Affogato al caffè",
+     "Gelato con caffè e panna montata",
+     8.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Affogato al cioccolato",
+     "Gelato con cioccolata calda e panna montata",
+     8.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Coppa Conca d'Oro",
+     "Gelato alla vaniglia, fragole e panna montata",
+     8.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Coppa Black Cherry",
+     "Vaniglia con amarene e panna montata",
+     8.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Smoothie",
+     "",
+     5.0,
+     {
+      "keep": 1,
+      "all": [
+       7
+      ],
+      "frozen": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Snack bar",
+   "note": "Dalle 8:00 alle 18:00: panini e insalate.",
+   "items": [
+    [
+     "Modena",
+     "Cotto e mozzarella",
+     7.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       7
+      ]
+     }
+    ],
+    [
+     "Capri",
+     "Pomodoro e mozzarella",
+     7.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       7
+      ]
+     }
+    ],
+    [
+     "Parma",
+     "Crudo e mozzarella",
+     7.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       7
+      ]
+     }
+    ],
+    [
+     "Feriolo maxi toast",
+     "Cotto ed Edamer",
+     6.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       7
+      ]
+     }
+    ],
+    [
+     "Club sandwich",
+     "Toast, pollo, insalata, pomodoro, bacon e maionese",
+     12.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       3
+      ]
+     }
+    ],
+    [
+     "Insalata greca",
+     "Lattuga, pomodoro, cipolla rossa, cetrioli, feta, olive",
+     12.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Insalata mediterranea",
+     "Insalata verde, mozzarella di bufala, pomodori secchi, carciofi, olive taggiasche",
+     12.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Caesar salad",
+     "Lattuga, pollo, crostini di pane, scaglie di parmigiano e salsa Caesar",
+     12.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       3,
+       4,
+       7,
+       9
+      ]
+     }
+    ],
+    [
+     "Insalata caprese",
+     "Pomodoro e mozzarella di bufala",
+     10.0,
+     {
+      "all": [
+       7
+      ]
+     }
+    ],
+    [
+     "Insalata Mama's",
+     "Lattuga, tonno, uova sode, pomodori, patate, fagiolini*, acciughe e olive",
+     13.0,
+     {
+      "all": [
+       3,
+       4
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "name": "Colazioni",
+   "note": "Dalle 8:00 alle 10:30.",
+   "items": [
+    [
+     "English breakfast",
+     "Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), uova strapazzate, bacon, pomodori, pane tostato, marmellata, burro e Nutella",
+     11.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       3,
+       7
+      ]
+     }
+    ],
+    [
+     "Continental breakfast",
+     "Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), prosciutto cotto, formaggio, insalata, pomodori, frutta fresca, frutta sciroppata, pane tostato, marmellata, burro e Nutella",
+     11.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       7
+      ]
+     }
+    ],
+    [
+     "Italian breakfast",
+     "Bevanda calda e fredda (caffè americano o cappuccino; succo d'arancia, mela o ACE), pane tostato, marmellata, burro e Nutella",
+     6.0,
+     {
+      "keep": 1,
+      "all": [
+       1,
+       7
+      ]
+     }
+    ]
+   ]
+  }
+ ]
+}
