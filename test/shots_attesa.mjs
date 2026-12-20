@@ -1,0 +1,25 @@
+import { createRequire } from 'module';
+const { chromium } = createRequire(import.meta.url)('/opt/node-tools/node_modules/playwright');
+const B = 'http://localhost:54321/', OUT = process.argv[2];
+const b = await chromium.launch(); const wait = ms => new Promise(r => setTimeout(r, ms));
+const pg = async (w, h, lang) => { const p = await (await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 })).newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => console.log('ERR', e.message)); if (lang) await p.addInitScript(l => localStorage.setItem('mamas_lang', l), lang); return p; };
+const g = await pg(390, 844, 'it');
+await g.goto(B + '#/asporto'); await wait(1500);
+console.log('box', await g.locator('.waitbox b').textContent());
+await g.locator('.item', { hasText: 'Margherita' }).first().locator('.addbtn').click(); await wait(200);
+for (let i = 0; i < 3; i++) { await g.locator('.item', { hasText: 'Margherita' }).first().locator('.stepper .p').click(); await wait(150); }
+await g.locator('.cartbar a').click(); await wait(1500);
+console.log('cart', await g.locator('.waitbox b').textContent());
+await g.screenshot({ path: OUT + '/ospite-stima-carrello.png' });
+const s = await pg(1280, 800);
+await s.goto(B + 'staff.html#bar'); await wait(800);
+await s.fill('input[name=u]', 'admin@x'); await s.fill('input[name=p]', 'pw'); await s.locator('button.btn').click(); await wait(1500);
+await s.locator('.overlay').click(); await wait(500);
+console.log('bar', (await s.locator('.col-l').textContent()).replace(/\s+/g, ' ').slice(0, 400));
+await s.screenshot({ path: OUT + '/bar-coda-tempi.png' });
+await s.goto(B + 'staff.html#pizzeria'); await wait(1200); await s.locator('.overlay').click().catch(() => {}); await wait(300);
+await s.screenshot({ path: OUT + '/pizzeria-coda.png' });
+await s.goto(B + 'admin.html#impostazioni'); await wait(1500);
+await s.locator('.bands').scrollIntoViewIfNeeded(); await wait(300);
+await s.screenshot({ path: OUT + '/admin-tempi.png' });
+await b.close();

@@ -34,6 +34,7 @@ export async function loadContent() {
 export const api = {
   takeawayState: () => rpc('takeaway_state'),
   placeOrder: p => rpc('place_order', { p }),
+  estimate: p => rpc('takeaway_estimate', { p }),
   orderStatus: t => rpc('order_status', { t }),
   cancelOrder: t => rpc('cancel_order', { t }),
   slots: (v_id, d) => rpc('booking_slots', { v_id, d }),

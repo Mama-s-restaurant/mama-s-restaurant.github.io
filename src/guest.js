@@ -345,11 +345,18 @@ function cartPage() {
     }
   };
   const inp = k => e => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
+  // stima per questo carrello: piatti e coda attuale di cucina e pizzeria
+  const key = lines.map(({ it, q }) => it.id + 'x' + q).join(',');
+  if (open && st.est?.key !== key) {
+    st.est = { key, n: null };
+    api.estimate(lines.map(({ it, q }) => ({ id: it.id, qty: q }))).then(n => { if (st.est?.key === key) { st.est.n = n; draw(); } }).catch(() => {});
+  }
   return html`${topbar(t('your_order'), { back: '#/asporto' })}
     <div class="pagehead"><h1>${t('almost')}</h1><div class="hand">${t('check_send')}</div></div>
     <div class="p20 mt16"><div class="card cartlist">
       ${lines.map(({ it, q }) => html`<div class="cline"><span class="q">${q}×</span><span class="n">${tr(it.name)}</span><span style="font-weight:600">${money2(q * it.price)}</span></div>`)}
       <div class="ctotal"><span>${t('total')}</span><span>${money2(cartTotal())}</span></div></div>
+    ${open && st.est?.n ? html`<div class="waitbox mt16"><span class="c">${ico('clock', 22)}</span><div><b>${t('to_wait', { n: st.est.n })}</b></div></div>` : nothing}
     <form class="form mt24" @submit=${send} novalidate>
       <div class="label" style="color:var(--mute)">${t('who')}</div>
       <label class="field"><span class="label">${t('name')} *</span><input autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60" required></label>

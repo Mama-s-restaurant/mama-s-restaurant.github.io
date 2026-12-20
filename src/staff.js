@@ -62,6 +62,8 @@ async function loadOrders() {
   if (ready.length && st.tab === 'bar') soft = true;
   if (st.loadedOnce && ding) ring(); else if (st.loadedOnce && soft && st.armed) beep(audio, 1);
   if (st.sel && !st.orders.find(o => o.id === st.sel)) st.sel = null;
+  // orari stimati con la coda (piatti per ordine, forno, cuochi)
+  try { const etas = await q(sb.rpc('order_etas')); etas.forEach(x => { const o = st.orders.find(y => y.id === x.id); if (o) o.ready_at = x.eta; }); } catch (e) {}
   await loadTa();
 }
 async function loadTa() { try { st.ta = await q(sb.rpc('takeaway_state')); } catch (e) {} }
@@ -168,7 +170,7 @@ function header() {
     <div class="tabs">${tabs.map(([k, l, n]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${l}${n ? html`<span class="n">${n}</span>` : nothing}</a>`)}</div>
     <div class="right">
       ${st.tab === 'bar' ? html`
-        ${st.ta ? html`<span class="waitinfo" title="Tempo medio in coda prima di Inizio, più ${st.ta.prep} minuti di preparazione">Attesa ospiti <b>~${st.ta.wait} min</b></span>` : nothing}
+        ${st.ta ? html`<span class="waitinfo" title="Per un nuovo ordine piccolo, contando la coda di cucina e pizzeria">Attesa nuovo ordine <b>~${st.ta.wait} min</b></span>` : nothing}
         <span class="switch ${s.takeaway_open ? 'on' : ''}" @click=${() => setTakeaway(!s.takeaway_open, null)}><i></i>${s.takeaway_open ? 'Asporto aperto' : 'Asporto in pausa'}</span>` : nothing}
       <span class="conn ${st.conn ? 'ok' : ''}" title=${st.conn ? 'Collegato in tempo reale' : 'Riconnessione…'}></span>
       <button class="sbtn" @click=${() => { st.modal = 'menu'; draw(); }}>${ico('user', 16)} ${st.me?.display_name || ''}</button>
@@ -179,10 +181,10 @@ function header() {
 function stationView(s) {
   const list = todo(s);
   const done = st.orders.filter(o => needs(o, s) && sReady(o, s) && OPEN.includes(o.status)).sort((a, b) => sReady(b, s).localeCompare(sReady(a, s)));
-  const q = st.ta ? (s === 'pizza' ? st.ta.queue_pizza : st.ta.queue_kitchen) : null;
+  const w = st.ta ? (s === 'pizza' ? st.ta.wait_pizza : st.ta.wait_kitchen) : null;
   return html`<div class="station">
     <div class="sthead"><div class="hand">${SNAME[s]}</div>
-      <div class="small">${list.length ? html`<b>${list.length}</b> ${list.length === 1 ? 'ordine' : 'ordini'} da fare` : 'Nessun ordine da fare'}${q != null ? html` · attesa media prima di Inizio <b>${q} min</b>` : nothing}</div></div>
+      <div class="small">${list.length ? html`<b>${list.length}</b> ${list.length === 1 ? 'ordine' : 'ordini'} da fare` : 'Nessun ordine da fare'}${w != null ? html` · un nuovo ordine sarebbe pronto tra <b>~${w} min</b>` : nothing}</div></div>
     ${list.length ? html`<div class="tickets">${list.map(o => ticket(o, s))}</div>`
       : html`<div class="empty"><div class="hand" style="font-size:34px">Tutto fatto</div><div class="mt8">I nuovi ordini compaiono qui con un avviso sonoro.</div></div>`}
     ${done.length ? html`<div class="label mt24" style="color:var(--mute)">Pronti, in attesa del runner o del cliente</div>
@@ -213,7 +215,7 @@ function ticket(o, s) {
 // ---- bar: ordini al banco, pronti da consegnare, scontrino
 function orderCard(o) {
   const n = o.items.reduce((a, l) => a + l.qty, 0);
-  const right = o.status === 'new' ? html`<span class="tag noshow">in coda</span>`
+  const right = o.status === 'new' ? html`<span class="tag noshow">in coda · ${fmtTime(o.ready_at)}</span>`
     : o.status === 'accepted' ? html`<span class="tag arrived">verso le ${fmtTime(o.ready_at)}</span>`
     : o.status === 'ready' ? html`<span class="tag confirmed">pronto</span>` : html`<span class="tag noshow">${o.status === 'collected' ? 'consegnato' : o.status === 'rejected' ? 'rifiutato' : 'annullato'}</span>`;
   return html`<button class="ocard ${o.status === 'ready' ? 'ready' : ''} ${st.sel === o.id ? 'sel' : ''}" @click=${() => { st.sel = o.id; draw(); }}>
