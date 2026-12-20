@@ -108,7 +108,6 @@ function legend(hasFrozen = true) {
 
 // ------------------------------------------------------------------ HOME
 function home() {
-  const now = romeParts();
   const vs = st.c.venues;
   const evs = eventsOf().slice(0, 3);
   const myList = mine();
@@ -122,10 +121,6 @@ function home() {
       </div>
       <div class="langpick"><div class="label">Sprache · Taal · Language · Lingua · Langue</div>
         <div class="row">${LANGS.map(l => html`<button class=${l === getLang() ? 'on' : ''} @click=${() => { setLang(l); draw(); }}>${l.toUpperCase()}</button>`)}</div></div>
-    </div>
-    <div class="todaybar">
-      <div class="label" style="font-size:11px">${t('today')} · ${fmtDay(now.date)}</div>
-      <div class="grid">${vs.map(v => { const s = venueStatus(v); return html`<span><span class="dot" style="background:${v.color}"></span>${v.name.replace("Mama's ", '')} · <b>${s.label}</b></span>`; })}</div>
     </div>
     ${myList.length ? html`<div class="p20 mt16"><a class="btn btn-line" href="#/miei">${ico('bag')} ${t('mine')}</a></div>` : nothing}
     <div class="sec">
@@ -192,6 +187,9 @@ function venue(id) {
       <div class="st">${statusPill(v, v.fg, v.color)}</div>
     </div>
     ${qa.length > 1 || (qa.length && !inlineFull) ? html`<div class="qa">${qa.map(([i, l, h]) => html`<a href=${h}><span class="c">${ico(i, 26)}</span>${l}</a>`)}</div>` : nothing}
+    <div class="sec"><div class="sec-h"><h2>${t('hours')}</h2><span class="hand">${seasonTxt}</span></div>
+      ${hoursBox(v)}
+      ${tr(v.hours_note) ? html`<div class="small mt8">${tr(v.hours_note)}</div>` : nothing}</div>
     ${specials.length ? html`<div class="sec"><div class="board"><div class="in chalk">
       <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h3>${t('specials')}</h3><div class="sub">${t('specials_sub')}</div></div>${ico('wine', 30, '#F1EEE2', 1.4)}</div>
       <hr>${specials.map(s => html`<div class="sp"><span>${tr(s.name)}</span><span>${s.price_text ? (/^\d/.test(s.price_text) ? '€ ' + s.price_text : s.price_text) : ''}</span></div>`)}
@@ -218,23 +216,24 @@ function venue(id) {
     ${aisles.length ? html`<div class="sec"><div class="sec-h"><h2>${t('what_you_find')}</h2><span class="hand">${t('aisle_by_aisle')}</span></div>
       <div class="aisles">${aisles.map(a => html`<div class="aisle"><div class="ph" style=${a.photo ? `background-image:url(${a.photo})` : ''}></div>
         <div class="tx"><div style="font-weight:700;font-size:15px">${tr(a.name)}</div><div class="small" style="font-size:12px;margin-top:3px">${tr(a.description)}</div></div></div>`)}</div></div>` : nothing}
-    <div class="sec"><div class="sec-h"><h2>${t('hours')}</h2><span class="hand">${seasonTxt}</span></div>
-      ${v.services?.length ? v.services.map(sv => hoursCard(v, sv.hours, sv)) : hoursCard(v, v.hours)}
-      ${tr(v.hours_note) ? html`<div class="small mt8">${tr(v.hours_note)}</div>` : nothing}</div>
     ${(v.photos || []).length > 1 ? html`<div class="sec"><div class="sec-h"><h2>${t('the_place')}</h2></div>
       <div class="gallery">${v.photos.slice(0, 3).map(p => html`<div style="background-image:url(${p})"></div>`)}</div></div>` : nothing}
     ${evs.length ? html`<div class="sec"><div class="sec-h"><h2>${t('events_here')}</h2></div><div class="list">${evs.map(evCard)}</div></div>` : nothing}
     ${f.booking && v.booking?.enabled ? html`<div class="sec"><a class="btn btn-k" href="#/prenota?v=${id}">${ico('cal')} ${t('book')}</a></div>` : nothing}
   `;
 }
-function hoursCard(v, hours, sv) {
+// orari compatti: una riga per servizio, giorni con lo stesso orario raggruppati
+function hoursBox(v) {
   const now = romeParts();
-  const active = !sv || serviceActive(sv, now.date);
-  const md = x => fmtDay('2027-' + x, { day: 'numeric', month: 'long' });
-  return html`<div class="card hours ${sv ? 'svc' : ''}">
-    ${sv ? html`<div class="svh"><span>${t('svc_' + sv.kind)}</span>${sv.from || sv.to ? html`<span class="small">${t('period', { a: md(sv.from || '01-01'), b: md(sv.to || '12-31') })}</span>` : nothing}</div>` : nothing}
-    ${hoursGroups(v, now, hours).map(g => { const today = g.today && active; return html`<div class="h ${today ? 'today' : ''}"><span style="display:flex;align-items:center">${g.label}${today ? html`<span class="pill todaytag">${t('today').toUpperCase()}</span>` : nothing}</span>
-      <span class="rt">${g.ranges.length ? g.ranges.map(([a, b], i) => html`${i ? html`<br>` : nothing}${a} – ${b}`) : t('closed')}</span></div>`; })}</div>`;
+  const md = x => fmtDay('2027-' + x, { day: 'numeric', month: 'short' }).replace('.', '');
+  const rows = v.services?.length ? v.services.map(sv => ({ sv, hours: sv.hours })) : [{ sv: null, hours: v.hours }];
+  return html`<div class="card hrs" style="--vc:${v.color}">${rows.map(({ sv, hours }) => {
+    const active = inSeason(v, now.date) && (!sv || serviceActive(sv, now.date));
+    return html`<div class="hr ${sv ? '' : 'one'}">
+      ${sv ? html`<div class="n">${t('svc_' + sv.kind)}${sv.from || sv.to ? html`<small>${md(sv.from || '01-01')} – ${md(sv.to || '12-31')}</small>` : nothing}</div>` : nothing}
+      <div class="g">${hoursGroups(v, now, hours).map(g => html`<div class="${g.today && active ? 'today' : ''} ${g.ranges.length ? '' : 'off'}"><span class="d">${g.label}</span>
+        <span class="t">${g.ranges.length ? g.ranges.map(([a, b]) => `${a}–${b}`).join(' · ') : t('closed')}</span></div>`)}</div></div>`;
+  })}</div>`;
 }
 function menuPage(id) {
   const v = V(id); if (!v) return notFound();
