@@ -391,8 +391,17 @@ function settingsTab() {
       <div class="label">Asporto</div>
       <label class="ck big"><input type="checkbox" .checked=${s.takeaway_open} @change=${e => { s.takeaway_open = e.target.checked; }}>Asporto attivo (si può mettere in pausa anche dal tablet)</label>
       <div class="two"><label class="field"><span class="label">Locale che riceve gli ordini</span><select @change=${e => { s.takeaway_venue = e.target.value; }}>${st.venues.map(v => html`<option value=${v.id} ?selected=${v.id === s.takeaway_venue}>${v.name}</option>`)}</select></label>
-        <label class="field"><span class="label">Minuti di preparazione dopo «Inizio»</span><input type="number" min="1" max="90" .value=${s.prep_min ?? 10} @input=${e => { s.prep_min = Number(e.target.value); }}></label></div>
-      <div class="small">L'attesa mostrata agli ospiti si calcola da sola: tempo medio degli ultimi ordini tra l'arrivo e «Inizio» in cucina o pizzeria, più questi minuti.</div>
+</div>
+      <div class="label mt16">Tempi di preparazione (contano i piatti di quell'ordine per cucina o pizzeria)</div>
+      ${(() => { const b = s.prep_bands || [[3, 10], [8, 15], [null, 20]]; s.prep_bands = b;
+        const num = (i, j) => e => { b[i][j] = Number(e.target.value); };
+        return html`<div class="bands">
+          <div>Da 1 a <input type="number" min="1" max="30" .value=${b[0][0]} @input=${num(0, 0)}> piatti: <input type="number" min="1" max="90" .value=${b[0][1]} @input=${num(0, 1)}> min</div>
+          <div>Fino a <input type="number" min="2" max="40" .value=${b[1][0]} @input=${num(1, 0)}> piatti: <input type="number" min="1" max="90" .value=${b[1][1]} @input=${num(1, 1)}> min</div>
+          <div>Oltre: <input type="number" min="1" max="120" .value=${b[2][1]} @input=${num(2, 1)}> min</div></div>`; })()}
+      <div class="two"><label class="field"><span class="label">Pizze nel forno in contemporanea</span><input type="number" min="1" max="60" .value=${s.pizza_capacity ?? 10} @input=${e => { s.pizza_capacity = Number(e.target.value); }}></label>
+        <label class="field"><span class="label">Ordini che la cucina prepara insieme</span><input type="number" min="1" max="20" .value=${s.kitchen_parallel ?? 1} @input=${e => { s.kitchen_parallel = Number(e.target.value); }}></label></div>
+      <div class="small">L'attesa per l'ospite si calcola da sola: gli ordini si preparano in ordine d'arrivo, ognuno col suo tempo secondo i piatti; la pizzeria ne cuoce più insieme finché ci stanno nel forno. Per un ordine misto vale la parte più lenta. Si aggiorna a ogni «Inizio» e «Pronto».</div>
       <label class="field" style="max-width:420px"><span class="label">Ordini aperti al massimo per piazzola</span><input type="number" min="1" max="10" .value=${s.max_open_orders_per_pitch} @input=${e => { s.max_open_orders_per_pitch = Number(e.target.value); }}></label>
       ${i18n(s, 'takeaway_note', 'Frase sotto il tempo d\'attesa')}
       <div class="small">Gli ordini si accettano solo negli orari di apertura del locale che li riceve.</div>
@@ -474,7 +483,7 @@ function statsTab() {
       <div class="panel"><div class="label">Prenotazioni per locale</div>${Object.entries(s.reservations || {}).map(([k, r]) => html`<div class="kv"><span>${V(k)?.name}</span><b>${r.count} tavoli · ${r.people} coperti · ${r.noshow} no-show</b></div>`)}
         ${s.orders?.rejected ? html`<div class="kv"><span>Ordini rifiutati</span><b>${s.orders.rejected}</b></div>` : nothing}</div>
       ${s.times ? html`<div class="panel"><div class="label">Tempi dell'asporto (minuti medi)</div>
-        ${[['In coda in cucina, prima di «Inizio»', s.times.queue_kitchen], ['Preparazione in cucina', s.times.prep_kitchen], ['In coda in pizzeria, prima di «Inizio»', s.times.queue_pizza], ['Preparazione in pizzeria', s.times.prep_pizza], ['Dall\'ordine a tutto pronto', s.times.to_ready], ['Dall\'ordine alla consegna', s.times.to_delivered]].map(([l, v]) => html`<div class="kv"><span>${l}</span><b>${v ?? '–'}</b></div>`)}
+        ${[['In attesa in cucina, prima di «Inizio»', s.times.queue_kitchen], ['Preparazione in cucina', s.times.prep_kitchen], ['In coda in pizzeria, prima di «Inizio»', s.times.queue_pizza], ['Preparazione in pizzeria', s.times.prep_pizza], ['Dall\'ordine a tutto pronto', s.times.to_ready], ['Dall\'ordine alla consegna', s.times.to_delivered]].map(([l, v]) => html`<div class="kv"><span>${l}</span><b>${v ?? '–'}</b></div>`)}
         <div class="kv"><span>Ordini dal portale / al banco</span><b>${s.times.portal} / ${s.times.bar}</b></div></div>` : nothing}
     </div>
     <div class="small mt16">Contiamo solo numeri anonimi: nessun dato personale. I nomi degli ospiti si cancellano ogni lunedì notte.</div>`;

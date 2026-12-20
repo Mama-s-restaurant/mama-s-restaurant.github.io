@@ -243,3 +243,5 @@ body.staff{background:var(--iv) url(img/grain.png);font-size:15px}
 .pick button[disabled]{opacity:.35}
 .pick .cnt{position:absolute;top:-8px;right:-8px;background:var(--alert);color:#fff;border-radius:999px;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px}
 .modal .box.wide.nobox{max-width:820px}
+.bands{display:grid;gap:8px;font-size:15px}
+.bands input{width:64px;height:38px;border:1.5px solid var(--dash);border-radius:10px;background:var(--iv2);text-align:center;font-size:16px;margin:0 4px}
