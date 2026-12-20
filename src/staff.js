@@ -26,7 +26,7 @@ function flash(msg) { st.err = msg; draw(); setTimeout(() => { if (st.err === ms
 // ---------------------------------------------------------------- dati
 async function loadStatic() {
   const [venues, sections, items, settings] = await Promise.all([
-    q(sb.from('venues').select('id,name,color,fg,booking,features').order('sort')),
+    q(sb.from('venues').select('id,name,color,fg,booking,features,tables').order('sort')),
     q(sb.from('menu_sections').select('id,venue,kind,name,sort').order('sort')),
     q(sb.from('menu_items').select('id,section_id,name,available,takeaway,sort,visible').order('sort')),
     q(sb.from('settings').select('*').eq('id', 1).single()),
@@ -186,6 +186,15 @@ function rejectModal(o) {
 }
 
 // ---------------------------------------------------------------- prenotazioni
+// turni: orari d'arrivo con lo stesso "g" condividono i coperti (e i tavoli)
+function turnGroups(v, rows) {
+  const groups = [];
+  (v?.booking?.services || []).forEach(sv => sv.slots.forEach(x => { const k = sv.id + (x.g || x.t); let g = groups.find(y => y.k === k); if (!g) groups.push(g = { k, times: [], cap: x.cap }); g.times.push(x.t); }));
+  rows.forEach(r => { if (!groups.some(g => g.times.includes(r.time))) groups.push({ k: 'x' + r.time, times: [r.time], cap: 0 }); });
+  return groups.sort((a, b) => a.times[0].localeCompare(b.times[0]));
+}
+const isActive = r => ['pending', 'confirmed', 'arrived'].includes(r.status);
+const tablesTxt = r => (r.tables || []).join(' + ');
 function prenotazioni() {
   const v = st.venues.find(x => x.id === st.bvenue);
   const bvs = st.venues.filter(x => x.booking?.enabled || x.features?.booking);
@@ -196,11 +205,7 @@ function prenotazioni() {
   const covers = rows.filter(active).reduce((a, r) => a + r.people, 0);
   const otherPend = (st.pending || []).filter(r => !(r.day === st.day && r.venue === st.bvenue));
   const setDay = d => { st.day = d; loadRes().then(draw); };
-  // turni: orari d'arrivo con lo stesso "g" condividono i coperti
-  const groups = [];
-  services.forEach(sv => sv.slots.forEach(x => { const k = sv.id + (x.g || x.t); let g = groups.find(y => y.k === k); if (!g) groups.push(g = { k, times: [], cap: x.cap }); g.times.push(x.t); }));
-  rows.forEach(r => { if (!groups.some(g => g.times.includes(r.time))) groups.push({ k: 'x' + r.time, times: [r.time], cap: 0 }); });
-  groups.sort((a, b) => a.times[0].localeCompare(b.times[0]));
+  const groups = turnGroups(v, rows);
   const times = new Set(groups.flatMap(g => g.times));
   return html`
     <div class="bk-head">
@@ -225,9 +230,9 @@ function prenotazioni() {
         const cap = g.cap;
         return html`<div class="slotgrp"><div class="sh"><span>${g.times.length > 1 ? 'Turno ' : ''}${g.times.join(' / ')}</span><span class="bar"><i style="width:${cap ? Math.min(100, used / cap * 100) : 0}%"></i></span><span>${used}${cap ? ' / ' + cap : ''} coperti</span></div>
           ${rs.length ? rs.map(r => html`<div class="rrow ${r.status}"><div class="pp">${r.people}<small>pers. · ${r.time}</small></div>
-            <div class="who"><b>${r.name || '—'}</b> · Piazzola ${r.pitch || '—'} <span class="tag ${r.status}">${RSTATUS[r.status]}</span> ${r.source === 'staff' ? html`<span class="small">(telefono/banco)</span>` : nothing}
+            <div class="who"><b>${r.name || '—'}</b> · Piazzola ${r.pitch || '—'} ${r.tables?.length ? html`<span class="tav">Tav. ${tablesTxt(r)}</span>` : nothing} <span class="tag ${r.status}">${RSTATUS[r.status]}</span> ${r.source === 'staff' ? html`<span class="small">(telefono/banco)</span>` : nothing}
               <div>${r.phone ? html`<a href="tel:${r.phone}">${r.phone}</a> · ` : nothing}${LANGFLAG[r.lang] || ''}${r.notes ? ' · ' + r.notes : ''}</div></div>
-            <div class="acts">${resActions(r)}</div></div>`) : html`<div class="small">Nessuna prenotazione</div>`}</div>`;
+            <div class="acts">${isActive(r) ? html`<button class="sbtn ${r.tables?.length ? '' : 'k'}" @click=${() => { st.modal = { table: r.id, sel: [...(r.tables || [])] }; draw(); }}>Tavolo</button>` : nothing}${resActions(r)}</div></div>`) : html`<div class="small">Nessuna prenotazione</div>`}</div>`;
       })}
       ${!times.size ? html`<div class="empty">Nessun turno impostato per questo locale.</div>` : nothing}
     </div>`;
@@ -238,6 +243,32 @@ function resActions(r) {
   if (r.status === 'confirmed') return html`${b('Arrivati', { status: 'arrived' }, 'k')}${b('No-show', { status: 'noshow' })}${b('Annulla', { status: 'cancelled' })}`;
   if (['arrived', 'noshow', 'cancelled', 'rejected'].includes(r.status)) return b('Ripristina', { status: 'confirmed' });
   return nothing;
+}
+// assegna uno o più tavoli: griglia per zona; i tavoli già dati nello stesso turno sono "occupati" (avviso, non blocco)
+function tableModal(d) {
+  const r = st.res.find(x => x.id === d.table);
+  if (!r) return nothing;
+  const v = st.venues.find(x => x.id === r.venue);
+  const zones = (v?.tables || []).filter(z => z.tables?.length);
+  const rows = st.res.filter(x => x.venue === r.venue);
+  const g = turnGroups(v, rows).find(y => y.times.includes(r.time));
+  const busy = {};
+  rows.filter(x => x.id !== r.id && isActive(x) && g?.times.includes(x.time)).forEach(x => (x.tables || []).forEach(t => { busy[t] = x; }));
+  const clash = d.sel.filter(t => busy[t]);
+  const toggle = t => { d.sel = d.sel.includes(t) ? d.sel.filter(x => x !== t) : [...d.sel, t]; draw(); };
+  const close = () => { st.modal = null; draw(); };
+  const save = list => { st.modal = null; upd('reservations', r.id, { tables: list }); };
+  return html`<div class="modal top" @click=${e => { if (e.target === e.currentTarget) close(); }}><div class="box wide tbox">
+    <div style="font-weight:700;font-size:20px">Tavolo · ${r.name || '—'}</div>
+    <div class="small mt8">${r.people} persone · ${r.time} · Piazzola ${r.pitch || '—'}. Tocca uno o più tavoli (i gruppi grandi uniscono i tavoli).</div>
+    ${zones.length ? zones.map(z => html`<div class="label mt16">${z.zone}</div>
+      <div class="tgrid">${z.tables.map(t => html`<button class="${d.sel.includes(t) ? 'on' : ''} ${busy[t] ? 'busy' : ''}" @click=${() => toggle(t)}>${t}${busy[t] ? html`<small>${busy[t].name || busy[t].time}</small>` : nothing}</button>`)}</div>`)
+      : html`<div class="notebox mt16">Nessun tavolo impostato per ${v?.name}. Aggiungili dall'admin, in "Locali e orari".</div>`}
+    ${clash.length ? html`<div class="notebox mt16"><b>Attenzione:</b> ${clash.map(t => `tavolo ${t} già dato a ${busy[t].name || '—'} (${busy[t].time})`).join(', ')} in questo turno.</div>` : nothing}
+    <div class="actions" style="margin-top:16px">
+      ${r.tables?.length ? html`<button class="btn btn-line" ?disabled=${st.busy} @click=${() => save([])}>Togli tavolo</button>` : html`<button class="btn btn-line" @click=${close}>Annulla</button>`}
+      <button class="btn btn-k" ?disabled=${st.busy || !d.sel.length} @click=${() => save(d.sel)}>Assegna${d.sel.length ? ' ' + d.sel.join(' + ') : ''}</button></div>
+  </div></div>`;
 }
 function newResModal(d) {
   const v = st.venues.find(x => x.id === d.venue);
@@ -304,7 +335,7 @@ function draw() {
     ${!st.armed ? html`<div class="overlay" @click=${arm}><div class="box"><div class="hand">Pronti?</div>
       <div class="mt16" style="font-size:18px">Tocca lo schermo per attivare l'avviso sonoro e tenere acceso il tablet.</div>
       <button class="btn mt24" style="background:var(--rest);color:#000">${ico('bell')} Attiva</button></div></div>` : nothing}
-    ${st.modal === 'menu' ? menuModal() : st.modal?.reject ? rejectModal(st.modal.reject) : st.modal?.newres ? newResModal(st.modal.newres) : nothing}
+    ${st.modal === 'menu' ? menuModal() : st.modal?.reject ? rejectModal(st.modal.reject) : st.modal?.newres ? newResModal(st.modal.newres) : st.modal?.table ? tableModal(st.modal) : nothing}
     ${st.err ? html`<div class="toast">${st.err}</div>` : nothing}`, $app);
 }
 window.addEventListener('hashchange', () => { st.tab = location.hash.replace('#', '') || 'asporto'; draw(); if (st.me?.role) loadAll(); });

@@ -138,7 +138,7 @@ function venueTabs(filter = () => true) {
   return html`<div class="chips" style="padding:0;margin:0 0 14px">${st.venues.filter(filter).map(v => html`<button class="chip ${st.venue === v.id ? 'on' : ''}" @click=${() => { st.venue = v.id; st.edit = null; draw(); }}><span class="dot" style="background:${v.color};margin-right:6px"></span>${v.name}</button>`)}</div>`;
 }
 function menuTab() {
-  const kinds = [['menu', 'Menu'], ['wine', 'Carta dei vini'], ['aisle', 'Corsie Market']];
+  const kinds = [['menu', 'Menu'], ['bar', 'Menu bar'], ['wine', 'Carta dei vini'], ['aisle', 'Corsie Market']];
   const secs = st.sections.filter(s => s.venue === st.venue && s.kind === st.kind);
   return html`<h1 class="ah">Menu e carte</h1>
     ${venueTabs()}
@@ -155,7 +155,7 @@ function menuTab() {
           ${it.allergens?.length ? html`<span class="small"> (${it.allergens.join(', ')})</span>` : nothing}
           <div class="small">${it.description?.it || ''}</div>
           <div class="flags">${it.takeaway ? html`<span class="tag confirmed">asporto</span>` : nothing}${it.available ? nothing : html`<span class="tag pending">esaurito</span>`}${it.visible ? nothing : html`<span class="tag noshow">nascosto</span>`}${OTHER.every(l => it.name[l]) ? nothing : html`<span class="tag noshow">da tradurre</span>`}</div></div>
-        <div class="pr">${it.price != null ? money2(it.price) : ''}${it.price_glass ? html`<div class="small">calice ${money2(it.price_glass)}</div>` : nothing}</div>
+        <div class="pr">${it.price_text || (it.price != null ? money2(it.price) : '')}${it.price_glass ? html`<div class="small">calice ${money2(it.price_glass)}</div>` : nothing}</div>
         <div class="ud"><button class="iconbtn sm" @click=${() => move('menu_items', arr, ii, -1)}>${ico('up', 14)}</button><button class="iconbtn sm" @click=${() => move('menu_items', arr, ii, 1)}>${ico('down', 14)}</button></div>
       </div>`)}
       <button class="sbtn mt8" @click=${() => { st.edit = { t: 'item', row: { section_id: s.id, name: {}, description: {}, price: null, price_glass: null, allergens: [], frozen: false, vegetarian: false, takeaway: st.venue === st.settings?.takeaway_venue && st.kind === 'menu', available: true, visible: true, sort: (st.items.filter(i => i.section_id === s.id).pop()?.sort ?? -1) + 1 } }; draw(); }}>${ico('plus', 16)} Aggiungi ${st.kind === 'wine' ? 'vino' : st.kind === 'aisle' ? 'corsia' : 'piatto'}</button>
@@ -173,12 +173,13 @@ function itemForm(row) {
       <label class="field"><span class="label">Sezione</span><select @change=${e => { row.section_id = Number(e.target.value); }}>
         ${st.sections.filter(s => s.venue === st.sections.find(x => x.id === row.section_id)?.venue && s.kind === kind).map(s => html`<option value=${s.id} ?selected=${s.id === row.section_id}>${s.name.it}</option>`)}</select></label>
       ${kind !== 'aisle' ? html`<div class="two"><label class="field"><span class="label">${kind === 'wine' ? 'Prezzo bottiglia €' : 'Prezzo €'}</span><input inputmode="decimal" .value=${row.price ?? ''} @input=${num('price')}></label>
-        ${kind === 'wine' ? html`<label class="field"><span class="label">Calice € (vuoto se non al calice)</span><input inputmode="decimal" .value=${row.price_glass ?? ''} @input=${num('price_glass')}></label>` : html`<span></span>`}</div>
+        ${kind === 'wine' ? html`<label class="field"><span class="label">Calice € (vuoto se non al calice)</span><input inputmode="decimal" .value=${row.price_glass ?? ''} @input=${num('price_glass')}></label>`
+          : kind === 'bar' ? html`<label class="field"><span class="label">Prezzo scritto (facoltativo, es. € 5,00 / € 8,00)</span><input .value=${row.price_text ?? ''} @input=${e => { row.price_text = e.target.value.trim() || null; }}></label>` : html`<span></span>`}</div>
       <div class="label mt8">Allergeni</div>
       <div class="allgrid">${ALLERGENS.slice(1).map((a, i) => html`<label class="ck"><input type="checkbox" .checked=${row.allergens.includes(i + 1)} @change=${e => { row.allergens = e.target.checked ? [...row.allergens, i + 1].sort((x, y) => x - y) : row.allergens.filter(x => x !== i + 1); }}><span class="al">${i + 1}</span>${a[0]}</label>`)}</div>
       <div class="flagsform">
-        ${kind === 'menu' ? html`<label class="ck"><input type="checkbox" .checked=${row.frozen} @change=${chk('frozen')}>Surgelato / abbattuto (*)</label>
-        <label class="ck"><input type="checkbox" .checked=${row.takeaway} @change=${chk('takeaway')}>Ordinabile da asporto</label>` : nothing}
+        ${kind === 'menu' || kind === 'bar' ? html`<label class="ck"><input type="checkbox" .checked=${row.frozen} @change=${chk('frozen')}>Surgelato / abbattuto (*)</label>` : nothing}
+        ${kind === 'menu' ? html`<label class="ck"><input type="checkbox" .checked=${row.takeaway} @change=${chk('takeaway')}>Ordinabile da asporto</label>` : nothing}
         <label class="ck"><input type="checkbox" .checked=${row.available} @change=${chk('available')}>Disponibile (togli = esaurito)</label>
         <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${chk('visible')}>Visibile nel portale</label></div>` : html`
       <div class="photo" style=${row.photo ? `background-image:url(${row.photo})` : ''}></div>
@@ -193,6 +194,7 @@ function sectionForm(row) {
       ${i18n(row, 'name', 'Nome sezione')}
       ${i18n(row, 'note', 'Nota sotto la sezione (facoltativa)')}
       <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${e => { row.visible = e.target.checked; }}>Visibile</label>
+      ${row.kind === 'menu' && row.venue === st.settings?.takeaway_venue ? html`<label class="ck"><input type="checkbox" .checked=${!!row.afternoon_takeaway} @change=${e => { row.afternoon_takeaway = e.target.checked; }}>Ordinabile da asporto anche nel pomeriggio della Pizzeria (es. Pizze)</label>` : nothing}
       ${formButtons(row, () => del('menu_sections', row.id, 'la sezione e tutte le sue voci'))}
     </form>`;
 }
@@ -256,6 +258,59 @@ function textToHours(s) {
   return s.split(/[,;]/).map(p => p.trim().replace(/\./g, ':').split(/\s*[-–]\s*/)).map(([a, b]) => [norm(a), norm(b)]).filter(([a, b]) => a && b);
 }
 function norm(t) { const m = /^(\d{1,2})(?::(\d{2}))?$/.exec((t || '').trim()); return m ? `${m[1].padStart(2, '0')}:${m[2] || '00'}` : null; }
+// servizi con nome (orari per servizio) e tavoli per zona
+const SVC = { breakfast: 'Colazioni', bar: 'Bar', lunch: 'Pranzo', pizzeria: 'Pizzeria', dinner: 'Cena' };
+const mdToText = md => md ? `${Number(md.slice(3))}/${Number(md.slice(0, 2))}` : '';
+function textToMd(s) { const m = /^(\d{1,2})\s*[\/.-]\s*(\d{1,2})$/.exec((s || '').trim()); return m ? `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null; }
+function tablesToText(list) {
+  const out = []; let run = null;
+  for (const t of list || []) {
+    const m = /^(\d+)([a-z]*)$/i.exec(t);
+    if (run && m && m[2] === run.suf && Number(m[1]) === run.b + 1) { run.b++; continue; }
+    if (run) out.push(run.a === run.b ? `${run.a}${run.suf}` : `${run.a}${run.suf}-${run.b}${run.suf}`);
+    run = m ? { a: Number(m[1]), b: Number(m[1]), suf: m[2] } : null;
+    if (!m) out.push(t);
+  }
+  if (run) out.push(run.a === run.b ? `${run.a}${run.suf}` : `${run.a}${run.suf}-${run.b}${run.suf}`);
+  return out.join(', ');
+}
+function textToTables(s) {
+  return [...new Set((s || '').split(/[,;\s]+/).filter(Boolean).flatMap(p => {
+    const m = /^(\d+)([a-z]*)-(\d+)([a-z]*)$/i.exec(p);
+    if (m && (m[2] || m[4]) === (m[4] || m[2]) && Number(m[3]) >= Number(m[1]) && Number(m[3]) - Number(m[1]) < 200) {
+      const suf = m[2] || m[4];
+      return Array.from({ length: Number(m[3]) - Number(m[1]) + 1 }, (_, i) => `${Number(m[1]) + i}${suf}`);
+    }
+    return [p];
+  }))];
+}
+function servicesEditor(v) {
+  const sv = v.services = v.services || [];
+  return html`<div class="label mt8">Orari per servizio <span class="small">(es. 12-14:30 · vuoto = chiuso quel giorno)</span></div>
+    <div class="small">Ogni fascia ha un nome e, se serve, un periodo (es. Pizzeria dal 1/7 al 31/8). Sulla pagina del locale si vedono con il nome; "aperto ora" li considera tutti. L'asporto segue Pranzo e Cena (e la Pizzeria, solo pizze). Turni e coperti delle prenotazioni non cambiano: sono in "Prenotazioni".</div>
+    ${sv.map((s, i) => html`<div class="svc">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <select style="height:40px;border-radius:12px;border:1.5px solid #000;padding:0 10px;background:transparent;font-weight:700" @change=${e => { s.kind = e.target.value; draw(); }}>${Object.entries(SVC).map(([k, l]) => html`<option value=${k} ?selected=${s.kind === k}>${l}</option>`)}</select>
+        <label class="field" style="width:110px;margin:0"><span class="label">Dal (g/m)</span><input placeholder="sempre" .value=${mdToText(s.from)} @change=${e => { s.from = textToMd(e.target.value); if (!s.from) delete s.from; draw(); }}></label>
+        <label class="field" style="width:110px;margin:0"><span class="label">Al (g/m)</span><input placeholder="sempre" .value=${mdToText(s.to)} @change=${e => { s.to = textToMd(e.target.value); if (!s.to) delete s.to; draw(); }}></label>
+        <span style="flex:1"></span>
+        <button type="button" class="iconbtn sm" title="Su" ?disabled=${!i} @click=${() => { sv.splice(i - 1, 0, sv.splice(i, 1)[0]); draw(); }}>${ico('up', 16)}</button>
+        <button type="button" class="sbtn" @click=${() => { sv.splice(i, 1); draw(); }}>${ico('trash', 14)} Togli</button></div>
+      <div class="hoursgrid">${DAYS.map((d, k) => html`<label class="field"><span class="label">${d}</span><input .value=${hoursToText(s.hours?.[String(k + 1)])} @change=${e => { s.hours = { ...(s.hours || {}), [String(k + 1)]: textToHours(e.target.value) }; draw(); }}></label>`)}</div>
+      <button type="button" class="sbtn" @click=${() => { const l = s.hours?.['1'] || []; s.hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [String(d), l])); draw(); }}>Copia il lunedì su tutti i giorni</button>
+    </div>`)}
+    <button type="button" class="sbtn" @click=${() => { sv.push({ kind: 'bar', hours: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [String(d), []])) }); draw(); }}>${ico('plus', 14)} Aggiungi un servizio</button>`;
+}
+function tablesEditor(v) {
+  const zs = v.tables = v.tables || [];
+  return html`<div class="label mt8">Tavoli per zona</div>
+    <div class="small">Per l'assegnazione dei tavoli dal tablet. Numeri separati da virgola, intervalli col trattino: es. <b>1-12</b>, <b>1b-9b</b>, <b>22-47</b>.</div>
+    ${zs.map((z, i) => html`<div class="two" style="align-items:end">
+      <label class="field"><span class="label">Zona</span><input .value=${z.zone || ''} @change=${e => { z.zone = e.target.value.trim(); }}></label>
+      <div style="display:flex;gap:8px;align-items:end"><label class="field" style="flex:1"><span class="label">Tavoli (${(z.tables || []).length})</span><input .value=${tablesToText(z.tables)} @change=${e => { z.tables = textToTables(e.target.value); draw(); }}></label>
+        <button type="button" class="sbtn" style="margin-bottom:6px" @click=${() => { zs.splice(i, 1); draw(); }}>${ico('trash', 14)}</button></div></div>`)}
+    <button type="button" class="sbtn" @click=${() => { zs.push({ zone: '', tables: [] }); draw(); }}>${ico('plus', 14)} Aggiungi una zona</button>`;
+}
 function venuesTab() {
   const v = st.edit?.t === 'venue' ? st.edit.row : null;
   if (!v) { st.edit = { t: 'venue', row: clone(V(st.venue)) }; return venuesTab(); }
@@ -269,10 +324,12 @@ function venuesTab() {
       ${i18n(v, 'description', 'Descrizione (pagina del locale)', { multiline: true })}
       <div class="two"><label class="field"><span class="label">Apertura stagione</span><input type="date" .value=${v.season_from || ''} @change=${e => { v.season_from = e.target.value || null; }}></label>
         <label class="field"><span class="label">Chiusura stagione</span><input type="date" .value=${v.season_to || ''} @change=${e => { v.season_to = e.target.value || null; }}></label></div>
-      <div class="label mt8">Orari della settimana <span class="small">(es. 12-14:30, 18:30-22:30 · vuoto = chiuso)</span></div>
+      ${v.services?.length ? servicesEditor(v) : html`<div class="label mt8">Orari della settimana <span class="small">(es. 12-14:30, 18:30-22:30 · vuoto = chiuso)</span></div>
       <div class="hoursgrid">${DAYS.map((d, i) => html`<label class="field"><span class="label">${d}</span><input .value=${hoursToText(v.hours?.[String(i + 1)])} @change=${e => { v.hours = { ...(v.hours || {}), [String(i + 1)]: textToHours(e.target.value) }; draw(); }}></label>`)}</div>
-      <button type="button" class="sbtn" @click=${() => { const l = v.hours?.['1'] || []; v.hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [String(d), l])); draw(); }}>Copia il lunedì su tutti i giorni</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="sbtn" @click=${() => { const l = v.hours?.['1'] || []; v.hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(d => [String(d), l])); draw(); }}>Copia il lunedì su tutti i giorni</button>
+        <button type="button" class="sbtn" @click=${() => { v.services = [{ kind: 'bar', hours: clone(v.hours || {}) }]; draw(); }}>Dividi gli orari per servizio (Bar, Colazioni, Pranzo…)</button></div>`}
       ${i18n(v, 'hours_note', 'Nota sotto gli orari (facoltativa)')}
+      ${v.features?.booking ? tablesEditor(v) : nothing}
       ${i18n(v, 'place_note', 'Dove si trova nel campeggio')}
       <label class="field" style="max-width:220px"><span class="label">Minuti a piedi dalla reception</span><input type="number" min="0" .value=${v.walk_minutes ?? ''} @input=${e => { v.walk_minutes = e.target.value ? Number(e.target.value) : null; }}></label>
       <div class="label mt8">Foto</div>
