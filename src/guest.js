@@ -390,8 +390,8 @@ function orderPage(token) {
   const readyT = o.ready_at ? fmtTime(o.ready_at) : '';
   const mins = o.ready_at ? Math.max(0, Math.round((new Date(o.ready_at) - Date.now()) / 60000)) : null;
   const steps = [
-    ['step_sent', o.status === 'new' ? t('st_new_sub') : fmtTime(o.created_at)],
-    ['step_prep', o.status === 'accepted' ? html`<b style="font-size:20px;color:#000">${t('ready_at', { t: readyT })}</b> · ${t('ready_in', { n: mins })}` : readyT ? t('ready_at', { t: readyT }) : ''],
+    ['step_sent', o.status === 'new' ? t('st_new_sub', { t: readyT }) : fmtTime(o.created_at)],
+    ['step_prep', o.status === 'accepted' ? html`<b style="font-size:20px;color:#000">${t('ready_at', { t: readyT })}</b> · ${t('ready_in', { n: mins })}` : readyT && o.status !== 'new' ? t('ready_at', { t: readyT }) : ''],
     ['step_ready', o.status === 'ready' ? t('st_ready_sub') : ''],
     ['step_done', ''],
   ];
