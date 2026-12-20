@@ -69,9 +69,6 @@ img{display:block;max-width:100%}
 .langpick .row{display:flex;justify-content:center;gap:8px;margin-top:12px}
 .langpick button{width:46px;height:36px;border-radius:999px;border:1.5px solid #F1EEE2;font-size:12px;font-weight:700;letter-spacing:.06em}
 .langpick button.on{background:#F1EEE2;color:#000}
-.todaybar{background:var(--iv2);border-bottom:1.5px solid var(--line);padding:16px 20px}
-.todaybar .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:10px;font-size:13px}
-.todaybar .grid span{display:flex;align-items:center;gap:5px;flex-wrap:wrap;line-height:1.35}
 .tiles{display:grid;gap:16px}
 .tile{display:block;border-radius:30px;padding:12px 12px 20px;text-decoration:none;transition:transform .12s}
 .tile:active{transform:scale(.985)}
@@ -158,9 +155,6 @@ img{display:block;max-width:100%}
 .hours .h:last-child{border-bottom:0}
 .hours .h.today{font-weight:700}
 .hours .h .rt{text-align:right;line-height:1.5}
-.hours.svc+.hours.svc{margin-top:12px}
-.hours .svh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:14px 0 6px;border-bottom:1.5px solid var(--k);font-family:"Metanoia";font-size:20px;letter-spacing:.06em;text-transform:uppercase}
-.hours .svh .small{font-size:12px;letter-spacing:0;text-transform:none;font-family:"DM Sans",sans-serif}
 .todaytag{background:var(--rest);height:22px;font-size:10px;padding:0 8px;margin-left:8px}
 .gallery{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
 .gallery div{background:#333 center/cover;border-radius:18px;min-height:130px}
@@ -297,3 +291,16 @@ img{display:block;max-width:100%}
   .narrow{max-width:560px;margin:0 auto}
   .cartbar a{max-width:540px}
 }
+/* orari compatti nella pagina del locale */
+.hrs{padding:6px 16px}
+.hrs .hr{display:grid;grid-template-columns:92px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px;line-height:1.35}
+.hrs .hr:last-child{border-bottom:0}
+.hrs .hr.one{grid-template-columns:1fr}
+.hrs .n{font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding-top:1px}
+.hrs .n small{display:block;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);font-size:11.5px;margin-top:2px}
+.hrs .g>div{display:flex;justify-content:space-between;gap:8px}
+.hrs .g .d{color:var(--mute)}
+.hrs .g .t{text-align:right;font-variant-numeric:tabular-nums}
+.hrs .g .today .d,.hrs .g .today .t{color:var(--ink);font-weight:700}
+.hrs .g .today .d::before{content:"";display:inline-block;width:7px;height:7px;border-radius:9px;background:var(--rest);margin-right:5px;vertical-align:1px;background:var(--vc)}
+.hrs .g .off .t{color:var(--mute)}

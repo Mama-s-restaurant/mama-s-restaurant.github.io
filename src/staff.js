@@ -223,8 +223,9 @@ function prenotazioni() {
         ${otherPend.map(r => html`<div class="rrow pending" style="margin-top:6px"><div class="pp">${r.people}<small>pers.</small></div>
           <div class="who"><b>${r.name}</b> · Piazzola ${r.pitch}<div>${st.venues.find(x => x.id === r.venue)?.name} · ${fmtDay(r.day, { weekday: 'short', day: 'numeric', month: 'short' })} · ${r.time}${r.notes ? ' · ' + r.notes : ''}</div></div>
           <div class="acts">${resActions(r)}</div></div>`)}</div>` : nothing}
-      <div class="small"><b>${covers}</b> coperti prenotati · ${rows.filter(active).length} tavoli</div>
-      ${groups.map(g => {
+      <div class="bk-view"><div class="small"><b>${covers}</b> coperti prenotati · ${rows.filter(active).length} prenotazioni</div>
+        <div class="seg2">${[['lista', 'Elenco'], ['mappa', 'Mappa tavoli']].map(([k, l]) => html`<button class=${(st.bview || 'lista') === k ? 'on' : ''} @click=${() => { st.bview = k; draw(); }}>${l}</button>`)}</div></div>
+      ${st.bview === 'mappa' ? tableMap(v, rows, groups) : groups.map(g => {
         const rs = rows.filter(r => g.times.includes(r.time)).sort((x, y) => x.time.localeCompare(y.time));
         const used = rs.filter(active).reduce((a, r) => a + r.people, 0);
         const cap = g.cap;
@@ -234,8 +235,36 @@ function prenotazioni() {
               <div>${r.phone ? html`<a href="tel:${r.phone}">${r.phone}</a> · ` : nothing}${LANGFLAG[r.lang] || ''}${r.notes ? ' · ' + r.notes : ''}</div></div>
             <div class="acts">${isActive(r) ? html`<button class="sbtn ${r.tables?.length ? '' : 'k'}" @click=${() => { st.modal = { table: r.id, sel: [...(r.tables || [])] }; draw(); }}>Tavolo</button>` : nothing}${resActions(r)}</div></div>`) : html`<div class="small">Nessuna prenotazione</div>`}</div>`;
       })}
-      ${!times.size ? html`<div class="empty">Nessun turno impostato per questo locale.</div>` : nothing}
+      ${!times.size && st.bview !== 'mappa' ? html`<div class="empty">Nessun turno impostato per questo locale.</div>` : nothing}
     </div>`;
+}
+// mappa dei tavoli per turno: liberi / occupati, con nome, persone e orario d'arrivo
+function tableMap(v, rows, groups) {
+  const zones = (v?.tables || []).filter(z => z.tables?.length);
+  if (!zones.length) return html`<div class="empty">Nessun tavolo impostato per ${v?.name}. Aggiungili dall'admin, in "Locali e orari".</div>`;
+  if (!groups.length) return html`<div class="empty">Nessun turno impostato per questo locale.</div>`;
+  // turno scelto: quello toccato, altrimenti il primo che non è ancora finito oggi
+  const nowT = romeParts().time;
+  let g = groups.find(x => x.k === st.bturn);
+  if (!g) g = (st.day === romeParts().date && groups.find(x => x.times.at(-1) >= nowT)) || groups[0];
+  const rs = rows.filter(r => isActive(r) && g.times.includes(r.time));
+  const at = {};
+  rs.forEach(r => (r.tables || []).forEach(t => { (at[t] = at[t] || []).push(r); }));
+  const noTable = rs.filter(r => !r.tables?.length);
+  const all = zones.flatMap(z => z.tables);
+  const busy = all.filter(t => at[t]).length;
+  return html`<div class="slotgrp">
+    <div class="turns">${groups.map(x => html`<button class="sbtn ${x.k === g.k ? 'k' : ''}" @click=${() => { st.bturn = x.k; draw(); }}>${x.times.join(' / ')}</button>`)}</div>
+    <div class="tlegend"><span><i class="free"></i>Liberi ${all.length - busy}</span><span><i class="busy"></i>Occupati ${busy}</span><span><i class="arr"></i>Arrivati</span></div>
+    ${zones.map(z => html`<div class="label mt16">${z.zone}</div>
+      <div class="tmap">${z.tables.map(t => { const list = at[t] || []; const r = list[0];
+        return html`<button class="${r ? 'busy' : 'free'} ${r?.status === 'arrived' ? 'arr' : ''} ${list.length > 1 ? 'clash' : ''}" ?disabled=${!r} @click=${() => { if (r) { st.modal = { table: r.id, sel: [...(r.tables || [])] }; draw(); } }}>
+          <b>${t}</b>${r ? html`<span class="tm">${r.time}</span><span class="nm">${r.name || '—'}</span><span class="pp">${r.people} pers.${list.length > 1 ? ' · +' + (list.length - 1) : ''}</span>` : html`<span class="fr">libero</span>`}</button>`; })}</div>`)}
+    ${noTable.length ? html`<div class="label mt16">Senza tavolo (${noTable.length})</div>
+      ${noTable.map(r => html`<div class="rrow ${r.status}"><div class="pp">${r.people}<small>pers. · ${r.time}</small></div>
+        <div class="who"><b>${r.name || '—'}</b> · Piazzola ${r.pitch || '—'} <span class="tag ${r.status}">${RSTATUS[r.status]}</span></div>
+        <div class="acts"><button class="sbtn k" @click=${() => { st.modal = { table: r.id, sel: [] }; draw(); }}>Tavolo</button></div></div>`)}` : nothing}
+  </div>`;
 }
 function resActions(r) {
   const b = (label, patch, cls = '') => html`<button class="sbtn ${cls}" ?disabled=${st.busy} @click=${() => upd('reservations', r.id, patch)}>${label}</button>`;
