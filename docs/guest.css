@@ -80,7 +80,7 @@ img{display:block;max-width:100%}
 .tile .row1 img{height:58px;width:auto}
 .tile .go{width:48px;height:48px;border-radius:999px;display:flex;align-items:center;justify-content:center}
 .tile .desc{font-size:15px;line-height:1.45;padding:10px 6px 0;max-width:320px}
-.tile .chips{display:flex;gap:8px;align-items:center;padding:14px 6px 0;flex-wrap:wrap}
+.tile .chips{display:flex;gap:8px;align-items:center;padding:14px 6px 0;flex-wrap:wrap;margin:0;overflow:visible}
 .tile .chips .pill{border:1.5px solid currentColor;height:26px}
 .tile .hours{font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;opacity:.9}
 
@@ -232,7 +232,7 @@ img{display:block;max-width:100%}
 /* prenota */
 .vpick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .vpick button{border-radius:20px;border:1.5px solid var(--line);background:var(--iv2);padding:14px;text-align:left;min-height:96px;display:flex;flex-direction:column;justify-content:space-between;gap:8px}
-.vpick button img{height:38px;width:auto}
+.vpick button img{height:38px;width:auto;max-width:100%;object-fit:contain;object-position:left center;align-self:flex-start}
 .vpick button.on{border:2.5px solid #000}
 .vpick button span{font-size:12px;font-weight:600}
 .days{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:2px 20px}
