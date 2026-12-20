@@ -165,3 +165,12 @@ body.staff{background:var(--iv) url(img/grain.png);font-size:15px}
   .adm main{padding:18px 14px 80px}
   .kpis,.grid2{grid-template-columns:1fr 1fr}
 }
+/* assegnazione tavoli */
+.tav{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:700;background:#000;color:var(--iv)}
+.tbox{max-height:88vh;overflow:auto}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin-top:8px}
+.tgrid button{min-height:58px;border-radius:14px;border:1.5px solid #000;background:var(--iv2);font-family:Lovelo;font-size:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;cursor:pointer;color:#000}
+.tgrid button small{font-family:"DM Sans";font-size:10px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgrid button.busy{background:var(--iv3);border-style:dashed;color:var(--mute)}
+.tgrid button.on{background:#000;color:var(--iv);border-style:solid}
+.tgrid button.on.busy{background:var(--alert);border-color:var(--alert);color:#fff}

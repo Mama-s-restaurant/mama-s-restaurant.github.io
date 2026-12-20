@@ -158,6 +158,9 @@ img{display:block;max-width:100%}
 .hours .h:last-child{border-bottom:0}
 .hours .h.today{font-weight:700}
 .hours .h .rt{text-align:right;line-height:1.5}
+.hours.svc+.hours.svc{margin-top:12px}
+.hours .svh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:14px 0 6px;border-bottom:1.5px solid var(--k);font-family:"Metanoia";font-size:20px;letter-spacing:.06em;text-transform:uppercase}
+.hours .svh .small{font-size:12px;letter-spacing:0;text-transform:none;font-family:"DM Sans",sans-serif}
 .todaytag{background:var(--rest);height:22px;font-size:10px;padding:0 8px;margin-left:8px}
 .gallery{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
 .gallery div{background:#333 center/cover;border-radius:18px;min-height:130px}

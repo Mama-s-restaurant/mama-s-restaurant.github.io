@@ -62,9 +62,27 @@ export function fmtTime(ts) { return fmtDate(new Date(ts), { hour: '2-digit', mi
 export function inSeason(v, iso) {
   return !((v.season_from && iso < v.season_from) || (v.season_to && iso > v.season_to));
 }
+// fasce di un giorno: dai servizi (bar, colazioni, pranzo, pizzeria, cena) validi in quella data,
+// altrimenti dagli orari di sempre. kinds = solo quei servizi.
+export function serviceActive(s, iso) {
+  const md = iso.slice(5);
+  return !((s.from && md < s.from) || (s.to && md > s.to));
+}
+export function dayRanges(v, iso, kinds) {
+  const dow = String(dowOf(iso));
+  if (!v.services?.length) return (v.hours || {})[dow] || [];
+  const r = v.services.filter(s => (!kinds || kinds.includes(s.kind)) && serviceActive(s, iso)).flatMap(s => s.hours?.[dow] || []);
+  // unisce le fasce sovrapposte: 08:00–22:00 + 12:00–14:30 = 08:00–22:00
+  const out = [];
+  for (const [a, b] of [...r].sort((x, y) => x[0].localeCompare(y[0]))) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) { if (b > last[1]) last[1] = b; } else out.push([a, b]);
+  }
+  return out;
+}
 // stato attuale: {open, label}
 export function venueStatus(v, now = romeParts()) {
-  const ranges = (v.hours || {})[String(now.dow)] || [];
+  const ranges = dayRanges(v, now.date);
   if (!inSeason(v, now.date)) {
     if (v.season_from && now.date < v.season_from) return { open: false, label: t('opens_on', { d: fmtDay(v.season_from, { day: 'numeric', month: 'long' }) }) };
     return { open: false, label: t('season_closed') };
@@ -76,13 +94,13 @@ export function venueStatus(v, now = romeParts()) {
 }
 export function todayHours(v, now = romeParts()) {
   if (!inSeason(v, now.date)) return null;
-  const r = (v.hours || {})[String(now.dow)] || [];
+  const r = dayRanges(v, now.date);
   return r.map(([a, b]) => `${a}–${b}`).join(' · ');
 }
 // raggruppa i giorni con lo stesso orario: [{days:'Lun – Ven', ranges:[[a,b]], today:true}]
-export function hoursGroups(v, now = romeParts()) {
+export function hoursGroups(v, now = romeParts(), hours = v.hours) {
   const names = d => fmtDate(dateObj(addDays('2027-01-04', d - 1)), { weekday: 'short' }); // 4/1/2027 = lunedì
-  const key = d => JSON.stringify((v.hours || {})[String(d)] || []);
+  const key = d => JSON.stringify((hours || {})[String(d)] || []);
   const out = [];
   let start = 1;
   for (let d = 2; d <= 8; d++) {

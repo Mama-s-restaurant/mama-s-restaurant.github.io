@@ -44,6 +44,15 @@ const S = {
   glass: ['calice', 'Glas', 'glas', 'glass', 'verre'],
   bottle: ['bottiglia', 'Flasche', 'fles', 'bottle', 'bouteille'],
   hours: ['Orari', 'Öffnungszeiten', 'Openingstijden', 'Opening hours', 'Horaires'],
+  svc_bar: ['Bar', 'Bar', 'Bar', 'Bar', 'Bar'],
+  svc_breakfast: ['Colazioni', 'Frühstück', 'Ontbijt', 'Breakfast', 'Petit-déjeuner'],
+  svc_lunch: ['Pranzo', 'Mittagessen', 'Lunch', 'Lunch', 'Déjeuner'],
+  svc_dinner: ['Cena', 'Abendessen', 'Diner', 'Dinner', 'Dîner'],
+  svc_pizzeria: ['Pizzeria', 'Pizzeria', 'Pizzeria', 'Pizzeria', 'Pizzeria'],
+  period: ['dal {a} al {b}', 'vom {a} bis {b}', 'van {a} t/m {b}', 'from {a} to {b}', 'du {a} au {b}'],
+  bar_menu: ['Menu bar', 'Barkarte', 'Barkaart', 'Bar menu', 'Carte du bar'],
+  bar_sub: ['dalla colazione all\u2019aperitivo', 'vom Frühstück bis zum Aperitif', 'van ontbijt tot aperitief', 'from breakfast to aperitivo', 'du petit-déjeuner à l\u2019apéritif'],
+  see_bar_menu: ['Vedi il menu bar', 'Barkarte ansehen', 'Bekijk de barkaart', 'See the bar menu', 'Voir la carte du bar'],
   the_place: ['Il locale', 'Das Lokal', 'De zaak', 'The place', 'Le lieu'],
   events_here: ['Eventi qui', 'Events hier', 'Evenementen hier', 'Events here', 'Événements ici'],
   specials: ['Specials', 'Specials', 'Specials', 'Specials', 'Suggestions'],
@@ -66,7 +75,8 @@ const S = {
   to_from: ['dal Mama\u2019s Restaurant', 'im Mama\u2019s Restaurant', 'bij Mama\u2019s Restaurant', 'from Mama\u2019s Restaurant', 'au Mama\u2019s Restaurant'],
   to_wait: ['Adesso serviamo in circa {n} minuti', 'Aktuell ca. {n} Minuten Wartezeit', 'Nu klaar in ongeveer {n} minuten', 'Ready in about {n} minutes right now', 'Prêt en {n} minutes environ en ce moment'],
   to_paused: ['L\u2019asporto è in pausa per qualche minuto: riprova tra poco.', 'Bestellungen sind kurz pausiert: bitte gleich nochmal versuchen.', 'Afhalen is even gepauzeerd: probeer het zo opnieuw.', 'Takeaway is paused for a few minutes: please try again shortly.', 'Les commandes sont en pause quelques minutes : réessayez bientôt.'],
-  to_closed: ['Ordini aperti negli orari del Mama\u2019s Restaurant.', 'Bestellungen während der Öffnungszeiten des Mama\u2019s Restaurant.', 'Bestellen kan tijdens de openingstijden van Mama\u2019s Restaurant.', 'Orders open during Mama\u2019s Restaurant opening hours.', 'Commandes ouvertes aux horaires du Mama\u2019s Restaurant.'],
+  to_closed: ['Ordini aperti negli orari di pranzo e cena del Mama\u2019s Restaurant.', 'Bestellungen zu den Mittag- und Abendessenszeiten des Mama\u2019s Restaurant.', 'Bestellen kan tijdens lunch en diner van Mama\u2019s Restaurant.', 'Orders open during lunch and dinner hours at Mama\u2019s Restaurant.', 'Commandes ouvertes aux heures du déjeuner et du dîner du Mama\u2019s Restaurant.'],
+  to_pizza_only: ['Nel pomeriggio si ordinano solo le pizze.', 'Am Nachmittag sind nur Pizzen bestellbar.', 'In de middag kun je alleen pizza bestellen.', 'In the afternoon you can only order pizzas.', 'L\u2019après-midi, seules les pizzas peuvent être commandées.'],
   summary: ['Riepilogo', 'Übersicht', 'Overzicht', 'Summary', 'Récapitulatif'],
   your_order: ['Il tuo ordine', 'Deine Bestellung', 'Je bestelling', 'Your order', 'Votre commande'],
   almost: ['Quasi fatto!', 'Fast geschafft!', 'Bijna klaar!', 'Almost there!', 'Presque fini !'],
@@ -175,11 +185,12 @@ const S = {
   e_item_not_orderable: ['Il menu è cambiato: controlla il carrello.', 'Die Speisekarte hat sich geändert: bitte Warenkorb prüfen.', 'Het menu is gewijzigd: controleer je mandje.', 'The menu has changed: please check your basket.', 'Le menu a changé : vérifiez votre panier.'],
   e_slot_full: ['Quest\u2019orario si è appena riempito: scegline un altro.', 'Diese Uhrzeit ist gerade voll geworden: bitte eine andere wählen.', 'Dit tijdstip is net volgeboekt: kies een ander.', 'That time has just filled up: please pick another.', 'Ce créneau vient d\u2019être complet : choisissez-en un autre.'],
   e_already_booked: ['C\u2019è già una prenotazione per questa piazzola in questo servizio.', 'Für diesen Stellplatz gibt es schon eine Reservierung.', 'Er is al een reservering voor deze plaats.', 'There\u2019s already a booking for this pitch at this service.', 'Il existe déjà une réservation pour cet emplacement.'],
-  e_too_many_people: null,
+  e_too_many_people: null, e_pizza_only: null,
 };
 S.e_takeaway_paused = S.to_paused;
 S.e_takeaway_closed = S.to_closed;
 S.e_too_many_people = S.big_group;
+S.e_pizza_only = S.to_pizza_only;
 S.e_empty_order = S.empty_cart;
 S.e_bad_qty = S.error;
 

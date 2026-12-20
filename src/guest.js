@@ -2,7 +2,7 @@ import { html, render, nothing } from 'lit-html';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
 import { t, tr, setLang, getLang, detectLang, LANGS, allergenName, errorText, fmtDate } from './lib/i18n.js';
-import { ico, romeParts, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, inSeason } from './lib/util.js';
+import { ico, romeParts, serviceActive, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, inSeason } from './lib/util.js';
 import { loadContent, cachedContent, api, mine, addMine, dropOldMine } from './lib/api.js';
 
 // ------------------------------------------------------------------ stato
@@ -95,7 +95,7 @@ function dishRow(it, opts = {}) {
   const open = st.openDish === it.id;
   return html`<div class="dish ${it.available ? '' : 'so'}" @click=${() => { st.openDish = open ? null : it.id; draw(); }}>
     <div class="r"><div class="n">${tr(it.name)}${it.frozen ? '*' : ''}${it.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
-      <div class="p">${opts.wine ? money(it.price) : money(it.price)}</div></div>
+      <div class="p">${it.price_text || money(it.price)}</div></div>
     ${tr(it.description) ? html`<div class="small d">${tr(it.description)}</div>` : nothing}
     ${opts.wine && it.price_glass ? html`<div class="small" style="font-size:12px">${t('glass')} ${money(it.price_glass)}</div>` : nothing}
     ${open ? html`<div class="alnames">${it.allergens?.length ? html`<b>${t('allergens')}:</b> ${it.allergens.map(n => allergenName(n)).join(', ')}` : t('no_allergens')}</div>` : allergenDots(it)}
@@ -168,6 +168,7 @@ function venue(id) {
   const f = v.features || {};
   const menuSecs = sectionsOf(id, 'menu');
   const wineSecs = sectionsOf(id, 'wine');
+  const barSecs = sectionsOf(id, 'bar');
   const aisles = sectionsOf(id, 'aisle').flatMap(s => itemsOf(s.id));
   const today = romeParts().date;
   const specials = (st.c.specials || []).filter(x => x.venue === id && (!x.valid_from || x.valid_from <= today) && (!x.valid_to || x.valid_to >= today));
@@ -176,6 +177,7 @@ function venue(id) {
   const inlineFull = !f.wine && !f.booking; // Pool Bar: menu intero nella pagina
   const qa = [];
   if (f.menu) qa.push(['menu', t('menu'), `#/v/${id}/menu`]);
+  if (barSecs.length) qa.push(['sun', t('svc_bar'), `#/v/${id}/bar`]);
   if (f.wine && wineSecs.length) qa.push(['wine', t('wines'), `#/v/${id}/vini`]);
   if (f.booking && v.booking?.enabled) qa.push(['cal', t('book'), `#/prenota?v=${id}`]);
   if (f.takeaway) qa.push(['bag', t('takeaway'), '#/asporto']);
@@ -203,6 +205,12 @@ function venue(id) {
       ${inlineFull ? legend() : html`<div class="secnote">${t('frozen_note')}</div>
         <a class="btn btn-line mt16" href="#/v/${id}/menu">${t('see_full_menu')} ${ico('arrow')}</a>`}
     </div>` : nothing}
+    ${barSecs.length ? html`<div class="sec" id="bar">
+      <div class="sec-h"><h2>${t('bar_menu')}</h2><span class="hand">${t('bar_sub')}</span></div>
+      <div class="chips">${barSecs.map(s => html`<button class="chip ${s.id === (st.chip[id + 'bar'] ?? barSecs[0].id) ? 'on' : ''}" @click=${() => { st.chip[id + 'bar'] = s.id; draw(); }}>${tr(s.name)}</button>`)}</div>
+      ${barSecs.filter(s => s.id === (st.chip[id + 'bar'] ?? barSecs[0].id)).map(s => html`<div style="height:8px"></div>${itemsOf(s.id).map(i => dishRow(i))}${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
+      <a class="btn btn-line mt16" href="#/v/${id}/bar">${t('see_bar_menu')} ${ico('arrow')}</a>
+    </div>` : nothing}
     ${f.wine && wineSecs.length ? html`<div class="sec"><div class="winecard">
       <h2>${t('wine_list')}</h2><div class="hand">Wine is the answer…<br>what was the question?</div>
       <div class="mt16">${wineSecs.map(s => html`<div class="row"><span>${tr(s.name)}</span><span>${t('labels', { n: itemsOf(s.id).length })}</span></div>`)}</div>
@@ -211,14 +219,22 @@ function venue(id) {
       <div class="aisles">${aisles.map(a => html`<div class="aisle"><div class="ph" style=${a.photo ? `background-image:url(${a.photo})` : ''}></div>
         <div class="tx"><div style="font-weight:700;font-size:15px">${tr(a.name)}</div><div class="small" style="font-size:12px;margin-top:3px">${tr(a.description)}</div></div></div>`)}</div></div>` : nothing}
     <div class="sec"><div class="sec-h"><h2>${t('hours')}</h2><span class="hand">${seasonTxt}</span></div>
-      <div class="card hours">${hoursGroups(v).map(g => html`<div class="h ${g.today ? 'today' : ''}"><span style="display:flex;align-items:center">${g.label}${g.today ? html`<span class="pill todaytag">${t('today').toUpperCase()}</span>` : nothing}</span>
-        <span class="rt">${g.ranges.length ? g.ranges.map(([a, b], i) => html`${i ? html`<br>` : nothing}${a} – ${b}`) : t('closed')}</span></div>`)}</div>
+      ${v.services?.length ? v.services.map(sv => hoursCard(v, sv.hours, sv)) : hoursCard(v, v.hours)}
       ${tr(v.hours_note) ? html`<div class="small mt8">${tr(v.hours_note)}</div>` : nothing}</div>
     ${(v.photos || []).length > 1 ? html`<div class="sec"><div class="sec-h"><h2>${t('the_place')}</h2></div>
       <div class="gallery">${v.photos.slice(0, 3).map(p => html`<div style="background-image:url(${p})"></div>`)}</div></div>` : nothing}
     ${evs.length ? html`<div class="sec"><div class="sec-h"><h2>${t('events_here')}</h2></div><div class="list">${evs.map(evCard)}</div></div>` : nothing}
     ${f.booking && v.booking?.enabled ? html`<div class="sec"><a class="btn btn-k" href="#/prenota?v=${id}">${ico('cal')} ${t('book')}</a></div>` : nothing}
   `;
+}
+function hoursCard(v, hours, sv) {
+  const now = romeParts();
+  const active = !sv || serviceActive(sv, now.date);
+  const md = x => fmtDay('2027-' + x, { day: 'numeric', month: 'long' });
+  return html`<div class="card hours ${sv ? 'svc' : ''}">
+    ${sv ? html`<div class="svh"><span>${t('svc_' + sv.kind)}</span>${sv.from || sv.to ? html`<span class="small">${t('period', { a: md(sv.from || '01-01'), b: md(sv.to || '12-31') })}</span>` : nothing}</div>` : nothing}
+    ${hoursGroups(v, now, hours).map(g => { const today = g.today && active; return html`<div class="h ${today ? 'today' : ''}"><span style="display:flex;align-items:center">${g.label}${today ? html`<span class="pill todaytag">${t('today').toUpperCase()}</span>` : nothing}</span>
+      <span class="rt">${g.ranges.length ? g.ranges.map(([a, b], i) => html`${i ? html`<br>` : nothing}${a} – ${b}`) : t('closed')}</span></div>`; })}</div>`;
 }
 function menuPage(id) {
   const v = V(id); if (!v) return notFound();
@@ -230,6 +246,16 @@ function menuPage(id) {
       ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
       ${legend()}
       ${v.features?.takeaway ? html`<a class="btn btn-green mt16" href="#/asporto">${ico('bag')} ${t('order_takeaway')}</a>` : nothing}</div>`;
+}
+function barPage(id) {
+  const v = V(id); if (!v) return notFound();
+  const secs = sectionsOf(id, 'bar');
+  return html`${topbar(`${t('bar_menu')} · ${v.name}`, { back: `#/v/${id}` })}
+    <div class="pagehead"><h1 class="meta" style="font-family:Metanoia;font-weight:400;font-size:38px">${t('bar_menu')}</h1><div class="hand">${t('bar_sub')}</div></div>
+    <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
+    <div class="p20">${secs.map(s => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>${itemsOf(s.id).map(i => dishRow(i))}
+      ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
+      ${legend()}</div>`;
 }
 function winePage(id) {
   const v = V(id); if (!v) return notFound();
@@ -250,7 +276,7 @@ function winePage(id) {
 function taVenue() { return V(st.c.settings?.takeaway_venue || 'rest'); }
 function taItems() {
   const vid = st.c.settings?.takeaway_venue || 'rest';
-  return sectionsOf(vid, 'menu').map(s => ({ s, items: itemsOf(s.id).filter(i => i.takeaway && i.price != null) })).filter(x => x.items.length);
+  return sectionsOf(vid, 'menu').filter(s => !st.ta?.pizza_only || s.afternoon_takeaway).map(s => ({ s, items: itemsOf(s.id).filter(i => i.takeaway && i.price != null) })).filter(x => x.items.length);
 }
 function cartLines() {
   const all = st.c.items;
@@ -263,6 +289,7 @@ function waitBox() {
   const open = ta ? ta.open : true;
   return html`<div class="waitbox ${open ? '' : 'off'}"><span class="c">${ico(open ? 'clock' : 'pause', 22)}</span>
     <div><b>${!ta ? t('loading') : open ? t('to_wait', { n: ta.wait }) : ta.paused ? t('to_paused') : t('to_closed')}</b>
+    ${open && ta?.pizza_only ? html`<div style="font-size:13px;margin-top:3px;font-weight:600">${t('to_pizza_only')}</div>` : nothing}
     <div style="font-size:12px;margin-top:3px">${tr(st.c.settings?.takeaway_note)}</div></div></div>`;
 }
 function takeaway() {
@@ -314,7 +341,7 @@ function cartPage() {
       const m = String(err.message);
       if (m.startsWith('item_sold_out')) { const id = m.split(':')[1]; delete st.cart[id]; saveCart(); refreshContent(); }
       if (m.startsWith('item_not_orderable')) refreshContent();
-      if (m.startsWith('takeaway')) refreshTa();
+      if (m.startsWith('takeaway') || m.startsWith('pizza_only')) refreshTa();
       st.err = errorText(err); draw();
     }
   };
@@ -616,7 +643,7 @@ function view() {
   switch (r || '') {
     case '': return home();
     case 'locali': return venuesList();
-    case 'v': return b === 'menu' ? menuPage(a) : b === 'vini' ? winePage(a) : venue(a);
+    case 'v': return b === 'menu' ? menuPage(a) : b === 'vini' ? winePage(a) : b === 'bar' ? barPage(a) : venue(a);
     case 'asporto': return takeaway();
     case 'carrello': return cartPage();
     case 'ordine': return orderPage(a);
