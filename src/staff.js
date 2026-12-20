@@ -1,4 +1,4 @@
-// Schermata staff (tablet cucina / camerieri): asporto, prenotazioni, piatti esauriti
+// Schermata staff (tablet bar / cucina / pizzeria / camerieri): asporto a postazioni, prenotazioni, piatti esauriti
 import { html, render, nothing } from 'lit-html';
 import { sb } from './lib/api.js';
 import { setLang, tr } from './lib/i18n.js';
@@ -7,12 +7,22 @@ import { currentProfile, loginView, logout } from './lib/auth.js';
 
 setLang('it');
 const $app = document.getElementById('app');
+// ogni tablet si ricorda la sua schermata (cucina, pizzeria, bar…)
+const TABS = ['bar', 'cucina', 'pizzeria', 'prenotazioni', 'esauriti'];
+function tabFromHash() {
+  let t = location.hash.replace('#', '');
+  if (t === 'asporto') t = 'bar';
+  if (!TABS.includes(t)) { try { t = localStorage.getItem('mamas_staff_tab'); } catch (e) {} }
+  if (!TABS.includes(t)) t = 'bar';
+  try { localStorage.setItem('mamas_staff_tab', t); } catch (e) {}
+  return t;
+}
 const st = {
-  me: undefined, tab: (location.hash.replace('#', '') || 'asporto'),
+  me: undefined, tab: tabFromHash(),
   orders: [], res: [], venues: [], sections: [], items: [], settings: null,
   sel: null, mins: null, day: romeParts().date, bvenue: null,
   armed: false, conn: false, modal: null, err: '', loginErr: '', busy: false,
-  seenOrders: new Set(), seenRes: new Set(),
+  seenOrders: { kitchen: new Set(), pizza: new Set() }, seenReady: new Set(), seenRes: new Set(), ta: null, bell: null,
 };
 let audio = null, wake = null, chan = null;
 
@@ -24,11 +34,12 @@ async function q(p) { const { data, error } = await p; if (error) throw error; r
 function flash(msg) { st.err = msg; draw(); setTimeout(() => { if (st.err === msg) { st.err = ''; draw(); } }, 4000); }
 
 // ---------------------------------------------------------------- dati
+const ITEMCOLS = 'id,section_id,name,price,available,takeaway,sort,visible';
 async function loadStatic() {
   const [venues, sections, items, settings] = await Promise.all([
     q(sb.from('venues').select('id,name,color,fg,booking,features,tables').order('sort')),
-    q(sb.from('menu_sections').select('id,venue,kind,name,sort').order('sort')),
-    q(sb.from('menu_items').select('id,section_id,name,available,takeaway,sort,visible').order('sort')),
+    q(sb.from('menu_sections').select('id,venue,kind,name,sort,station').order('sort')),
+    q(sb.from('menu_items').select(ITEMCOLS).order('sort')),
     q(sb.from('settings').select('*').eq('id', 1).single()),
   ]);
   Object.assign(st, { venues, sections, items, settings });
@@ -39,11 +50,21 @@ async function loadOrders() {
   const rows = await q(sb.from('orders').select('*').gte('day', addDays(today, -1)).order('created_at', { ascending: true }));
   // ieri: solo quelli rimasti aperti
   st.orders = rows.filter(o => o.day === today || ['new', 'accepted', 'ready'].includes(o.status));
-  const fresh = st.orders.filter(o => o.status === 'new' && !st.seenOrders.has(o.id));
-  fresh.forEach(o => st.seenOrders.add(o.id));
-  if (fresh.length && st.loadedOnce) ring();
-  if (!st.sel || !st.orders.find(o => o.id === st.sel)) st.sel = (st.orders.find(o => o.status === 'new') || st.orders.find(o => o.status === 'accepted'))?.id || null;
+  // suoni: cucina e pizzeria per i loro ordini nuovi, il bar quando un ordine è tutto pronto
+  let ding = false, soft = false;
+  for (const s of ['kitchen', 'pizza']) {
+    const fresh = st.orders.filter(o => ['new', 'accepted'].includes(o.status) && (s === 'pizza' ? o.needs_pizza : o.needs_kitchen) && !st.seenOrders[s].has(o.id));
+    fresh.forEach(o => st.seenOrders[s].add(o.id));
+    if (fresh.length && st.tab === (s === 'pizza' ? 'pizzeria' : 'cucina')) ding = true;
+  }
+  const ready = st.orders.filter(o => o.status === 'ready' && !st.seenReady.has(o.id));
+  ready.forEach(o => st.seenReady.add(o.id));
+  if (ready.length && st.tab === 'bar') soft = true;
+  if (st.loadedOnce && ding) ring(); else if (st.loadedOnce && soft && st.armed) beep(audio, 1);
+  if (st.sel && !st.orders.find(o => o.id === st.sel)) st.sel = null;
+  await loadTa();
 }
+async function loadTa() { try { st.ta = await q(sb.rpc('takeaway_state')); } catch (e) {} }
 async function loadRes() {
   const today = romeParts().date;
   // sempre: oggi + giorni visualizzati + richieste in attesa future (per il badge)
@@ -63,7 +84,7 @@ async function loadAll() {
   } catch (e) { console.error(e); }
   draw();
 }
-const reloadItems = async () => { st.items = await q(sb.from('menu_items').select('id,section_id,name,available,takeaway,sort,visible').order('sort')); };
+const reloadItems = async () => { st.items = await q(sb.from('menu_items').select(ITEMCOLS).order('sort')); };
 const reloadSettings = async () => { st.settings = await q(sb.from('settings').select('*').eq('id', 1).single()); };
 
 function subscribe() {
@@ -89,13 +110,18 @@ document.addEventListener('visibilitychange', async () => {
     if (st.armed) { try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} }
   }
 });
-// promemoria sonoro finché ci sono ordini o richieste da guardare
+// promemoria sonoro: in cucina/pizzeria se ci sono ordini in coda da più di 2 minuti
+// e nessuno è in preparazione; nelle prenotazioni finché ci sono richieste di oggi
 setInterval(() => {
-  const waiting = st.orders.some(o => o.status === 'new') || (st.pending || []).some(r => r.day === romeParts().date);
-  if (waiting && st.armed) beep(audio, 2);
-}, 20000);
+  if (!st.armed) return;
+  const s = STATIONS[st.tab];
+  if (s) {
+    const list = todo(s);
+    if (list.length && !list.some(o => sStart(o, s)) && list.some(o => minsSince(o.created_at) >= 2)) beep(audio, 2);
+  } else if (st.tab === 'prenotazioni' && (st.pending || []).some(r => r.day === romeParts().date)) beep(audio, 2);
+}, 60000);
 setInterval(() => { if (document.visibilityState === 'visible') loadAll(); }, 30000); // riserva se il tempo reale cade
-setInterval(draw, 30000); // aggiorna i "tra X min"
+setInterval(draw, 30000); // aggiorna i minuti trascorsi
 
 // ---------------------------------------------------------------- azioni ordini
 async function upd(table, id, patch) {
@@ -104,75 +130,136 @@ async function upd(table, id, patch) {
   st.busy = false;
   await (table === 'orders' ? loadOrders() : loadRes()); draw();
 }
-const accept = (o, m) => upd('orders', o.id, { status: 'accepted', wait_min: m, ready_at: new Date(Date.now() + m * 60000).toISOString() });
-const later = (o, m) => upd('orders', o.id, { ready_at: new Date(new Date(o.ready_at || Date.now()).getTime() + m * 60000).toISOString(), wait_min: (o.wait_min || 0) + m });
+// tasti di cucina e pizzeria: l'ora la mette il server
+async function step(o, station, what) {
+  st.busy = true; draw();
+  try { await q(sb.rpc('station_step', { p_id: o.id, p_station: station, p_step: what })); }
+  catch (e) { flash('Non salvato: ' + (e.message || 'errore')); }
+  st.busy = false;
+  if (what === 'ready') { st.bell = { num: o.num, at: Date.now() }; setTimeout(() => { if (st.bell && Date.now() - st.bell.at >= 5900) { st.bell = null; draw(); } }, 6000); }
+  await loadOrders(); draw();
+}
 async function setTakeaway(open, wait) {
-  try { await q(sb.rpc('set_takeaway', { p_open: open, p_wait: wait })); await reloadSettings(); } catch (e) { flash('Errore: ' + e.message); }
+  try { await q(sb.rpc('set_takeaway', { p_open: open, p_wait: wait })); await reloadSettings(); await loadTa(); } catch (e) { flash('Errore: ' + e.message); }
   draw();
 }
 
 // ---------------------------------------------------------------- viste
+const STATIONS = { cucina: 'kitchen', pizzeria: 'pizza' };
+const SNAME = { kitchen: 'Cucina', pizza: 'Pizzeria' };
+const OPEN = ['new', 'accepted', 'ready'];
+const linesOf = (o, s) => o.items.filter(l => (l.st || 'kitchen') === s);
+const needs = (o, s) => s === 'pizza' ? o.needs_pizza : o.needs_kitchen;
+const sStart = (o, s) => s === 'pizza' ? o.pizza_start : o.kitchen_start;
+const sReady = (o, s) => s === 'pizza' ? o.pizza_ready : o.kitchen_ready;
+const minsSince = t => Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000));
+// ordini da fare per una postazione: arrivati e non ancora pronti lì
+const todo = s => st.orders.filter(o => ['new', 'accepted'].includes(o.status) && needs(o, s) && !sReady(o, s));
+const nQty = ls => ls.reduce((a, l) => a + l.qty, 0);
+
 function header() {
-  const nNew = st.orders.filter(o => o.status === 'new').length;
-  const nPend = (st.pending || []).length;
   const s = st.settings || {};
-  const tabs = [['asporto', 'Asporto', nNew], ['prenotazioni', 'Prenotazioni', nPend], ['esauriti', 'Esauriti', 0]];
+  const nK = todo('kitchen').filter(o => !o.kitchen_start).length, nP = todo('pizza').filter(o => !o.pizza_start).length;
+  const nB = st.orders.filter(o => o.status === 'ready').length;
+  const nPend = (st.pending || []).length;
+  const tabs = [['bar', 'Bar', nB], ['cucina', 'Cucina', nK], ['pizzeria', 'Pizzeria', nP], ['prenotazioni', 'Prenotazioni', nPend], ['esauriti', 'Esauriti', 0]];
   return html`<div class="shead">
     <img src="img/logo_mamas_iv.png" alt="MAMA'S">
     <div class="tabs">${tabs.map(([k, l, n]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${l}${n ? html`<span class="n">${n}</span>` : nothing}</a>`)}</div>
     <div class="right">
-      ${st.tab === 'asporto' ? html`
-        <span class="label" style="color:var(--soft);font-size:10px">Attesa clienti</span>
-        <div class="waitctl"><button @click=${() => setTakeaway(null, (s.takeaway_wait || 25) - 5)}>−</button><span>${s.takeaway_wait} min</span><button @click=${() => setTakeaway(null, (s.takeaway_wait || 25) + 5)}>+</button></div>
+      ${st.tab === 'bar' ? html`
+        ${st.ta ? html`<span class="waitinfo" title="Tempo medio in coda prima di Inizio, più ${st.ta.prep} minuti di preparazione">Attesa ospiti <b>~${st.ta.wait} min</b></span>` : nothing}
         <span class="switch ${s.takeaway_open ? 'on' : ''}" @click=${() => setTakeaway(!s.takeaway_open, null)}><i></i>${s.takeaway_open ? 'Asporto aperto' : 'Asporto in pausa'}</span>` : nothing}
       <span class="conn ${st.conn ? 'ok' : ''}" title=${st.conn ? 'Collegato in tempo reale' : 'Riconnessione…'}></span>
       <button class="sbtn" @click=${() => { st.modal = 'menu'; draw(); }}>${ico('user', 16)} ${st.me?.display_name || ''}</button>
     </div></div>`;
 }
-function orderCard(o) {
-  const n = o.items.reduce((a, l) => a + l.qty, 0);
-  const right = o.status === 'new' ? html`<span class="tag pending">nuovo</span>`
-    : o.status === 'accepted' ? html`<span class="tag arrived">pronto ${fmtTime(o.ready_at)}</span>`
-    : o.status === 'ready' ? html`<span class="tag confirmed">pronto</span>` : html`<span class="tag noshow">${o.status === 'collected' ? 'ritirato' : o.status === 'rejected' ? 'rifiutato' : 'annullato'}</span>`;
-  return html`<button class="ocard ${o.status} ${st.sel === o.id ? 'sel' : ''}" @click=${() => { st.sel = o.id; st.mins = null; draw(); }}>
-    <span class="num">${o.num}</span><span class="who"><b>${o.name}</b><span><b style="color:#000">Piazzola ${o.pitch}</b> · ${n} art. · ${money2(o.total)} · ${fmtTime(o.created_at)}</span></span>${right}</button>`;
+
+// ---- cucina / pizzeria: solo "Inizio" e "Pronto"
+function stationView(s) {
+  const list = todo(s);
+  const done = st.orders.filter(o => needs(o, s) && sReady(o, s) && OPEN.includes(o.status)).sort((a, b) => sReady(b, s).localeCompare(sReady(a, s)));
+  const q = st.ta ? (s === 'pizza' ? st.ta.queue_pizza : st.ta.queue_kitchen) : null;
+  return html`<div class="station">
+    <div class="sthead"><div class="hand">${SNAME[s]}</div>
+      <div class="small">${list.length ? html`<b>${list.length}</b> ${list.length === 1 ? 'ordine' : 'ordini'} da fare` : 'Nessun ordine da fare'}${q != null ? html` · attesa media prima di Inizio <b>${q} min</b>` : nothing}</div></div>
+    ${list.length ? html`<div class="tickets">${list.map(o => ticket(o, s))}</div>`
+      : html`<div class="empty"><div class="hand" style="font-size:34px">Tutto fatto</div><div class="mt8">I nuovi ordini compaiono qui con un avviso sonoro.</div></div>`}
+    ${done.length ? html`<div class="label mt24" style="color:var(--mute)">Pronti, in attesa del runner o del cliente</div>
+      <div class="donelist">${done.map(o => html`<div class="dn"><b>#${o.num}</b><span>${nQty(linesOf(o, s))} pz · pronto alle ${fmtTime(sReady(o, s))}</span>
+        <button class="sbtn" ?disabled=${st.busy} @click=${() => step(o, s, 'undo')}>Non ancora pronto</button></div>`)}</div>` : nothing}
+  </div>
+  ${st.bell ? html`<div class="bell">${ico('bell', 34)}<div><b>Suona il campanello</b><span>Ordine #${st.bell.num} pronto per il runner</span></div></div>` : nothing}`;
 }
-function asporto() {
-  const g = s => st.orders.filter(o => o.status === s);
-  const done = st.orders.filter(o => ['collected', 'rejected', 'cancelled'].includes(o.status)).reverse();
-  const o = st.orders.find(x => x.id === st.sel);
-  return html`<div class="split2">
-    <div class="col-l">
-      ${[['new', 'Nuovi'], ['accepted', 'In preparazione'], ['ready', 'Pronti da ritirare']].map(([k, l]) => html`<div class="grp"><div class="label"><span>${l}</span><span>${g(k).length}</span></div>
-        ${g(k).length ? (k === 'accepted' ? g(k).sort((a, b) => (a.ready_at || '').localeCompare(b.ready_at || '')) : g(k)).map(orderCard) : html`<div class="small" style="padding:4px 4px 8px">—</div>`}</div>`)}
-      ${done.length ? html`<details class="grp"><summary class="label" style="cursor:pointer">Chiusi oggi (${done.length})</summary><div class="mt8">${done.map(orderCard)}</div></details>` : nothing}
-    </div>
-    <div class="col-r">${o ? detail(o) : html`<div class="empty"><div class="hand" style="font-size:34px">Nessun ordine aperto</div><div class="mt8">I nuovi ordini compaiono qui con un avviso sonoro.</div></div>`}</div>
+function ticket(o, s) {
+  const started = sStart(o, s);
+  const other = s === 'pizza' ? 'kitchen' : 'pizza';
+  const otherN = needs(o, other) ? nQty(linesOf(o, other)) : 0;
+  const late = !started && minsSince(o.created_at) >= 15;
+  return html`<div class="ticket ${started ? 'go' : 'wait'} ${late ? 'late' : ''}">
+    <div class="th"><span class="num">#${o.num}</span>
+      <span class="tm">${started ? html`in preparazione da <b>${minsSince(started)} min</b>` : html`arrivato alle ${fmtTime(o.created_at)} · <b>${minsSince(o.created_at)} min</b> fa`}</span></div>
+    <div class="tl">${linesOf(o, s).map(l => html`<div><span class="q">${l.qty}</span><span>${l.name?.it || tr(l.name)}</span></div>`)}</div>
+    ${o.notes ? html`<div class="notebox">${o.notes}</div>` : nothing}
+    ${otherN ? html`<div class="small mt8">+ ${otherN} ${other === 'pizza' ? (otherN === 1 ? 'pizza' : 'pizze') + ' dalla pizzeria' : 'dalla cucina'}</div>` : nothing}
+    ${o.source === 'bar' ? html`<div class="small mt8">Ordine al banco${o.name ? ' · ' + o.name : ''}</div>` : nothing}
+    <div class="tb">${started
+      ? html`<button class="big ready" ?disabled=${st.busy} @click=${() => step(o, s, 'ready')}>${ico('check', 26)} Pronto</button>
+             <button class="undo" ?disabled=${st.busy} @click=${() => step(o, s, 'undo')}>annulla Inizio</button>`
+      : html`<button class="big start" ?disabled=${st.busy} @click=${() => step(o, s, 'start')}>Inizio</button>`}</div>
   </div>`;
 }
+
+// ---- bar: ordini al banco, pronti da consegnare, scontrino
+function orderCard(o) {
+  const n = o.items.reduce((a, l) => a + l.qty, 0);
+  const right = o.status === 'new' ? html`<span class="tag noshow">in coda</span>`
+    : o.status === 'accepted' ? html`<span class="tag arrived">verso le ${fmtTime(o.ready_at)}</span>`
+    : o.status === 'ready' ? html`<span class="tag confirmed">pronto</span>` : html`<span class="tag noshow">${o.status === 'collected' ? 'consegnato' : o.status === 'rejected' ? 'rifiutato' : 'annullato'}</span>`;
+  return html`<button class="ocard ${o.status === 'ready' ? 'ready' : ''} ${st.sel === o.id ? 'sel' : ''}" @click=${() => { st.sel = o.id; draw(); }}>
+    <span class="num">${o.num}</span><span class="who"><b>${o.name || (o.source === 'bar' ? 'Al banco' : '—')}</b><span>${o.pitch ? html`<span style="color:#000;font-weight:700">Piazzola ${o.pitch}</span> · ` : nothing}${n} art. · ${money2(o.total)} · ${fmtTime(o.created_at)}</span></span>${right}</button>`;
+}
+function bar() {
+  const g = s => st.orders.filter(o => o.status === s);
+  const done = st.orders.filter(o => ['collected', 'rejected', 'cancelled'].includes(o.status)).reverse();
+  let o = st.orders.find(x => x.id === st.sel);
+  if (!o) o = g('ready')[0] || null;
+  return html`<div class="split2">
+    <div class="col-l">
+      <button class="btn btn-k" style="min-height:58px" @click=${() => { st.modal = { neworder: { cart: {}, sec: null } }; draw(); }}>${ico('plus', 20)} Nuovo ordine al banco</button>
+      ${[['ready', 'Pronti da consegnare'], ['accepted', 'In preparazione'], ['new', 'In coda']].map(([k, l]) => html`<div class="grp"><div class="label"><span>${l}</span><span>${g(k).length}</span></div>
+        ${g(k).length ? g(k).map(orderCard) : html`<div class="small" style="padding:4px 4px 8px">—</div>`}</div>`)}
+      ${done.length ? html`<details class="grp"><summary class="label" style="cursor:pointer">Chiusi oggi (${done.length})</summary><div class="mt8">${done.map(orderCard)}</div></details>` : nothing}
+    </div>
+    <div class="col-r">${o ? detail(o) : html`<div class="empty"><div class="hand" style="font-size:34px">Nessun ordine aperto</div><div class="mt8">Gli ordini pronti compaiono qui: batti lo scontrino e premi Consegnato.</div></div>`}</div>
+  </div>`;
+}
+function stationRow(o, s) {
+  if (!needs(o, s)) return nothing;
+  const r = sReady(o, s), b = sStart(o, s);
+  return html`<div class="strow ${r ? 'ok' : b ? 'go' : ''}"><b>${SNAME[s]}</b><span>${nQty(linesOf(o, s))} pz</span>
+    <span>${r ? `pronto alle ${fmtTime(r)}` : b ? `in preparazione da ${minsSince(b)} min` : `in coda da ${minsSince(o.created_at)} min`}</span></div>`;
+}
 function detail(o) {
-  const def = st.mins ?? (st.settings?.takeaway_wait || 20);
-  const opts = [10, 15, 20, 30, 45, 60];
-  const left = o.ready_at ? Math.round((new Date(o.ready_at) - Date.now()) / 60000) : null;
+  const open = OPEN.includes(o.status);
+  // righe uguali raggruppate, così si ribattono in cassa in un attimo
+  const rows = [];
+  o.items.forEach(l => { const nm = l.name?.it || tr(l.name); const r = rows.find(x => x.nm === nm && x.price === l.price); if (r) r.qty += l.qty; else rows.push({ nm, qty: l.qty, price: l.price }); });
   return html`<div class="detail">
-    <div class="label" style="color:${o.status === 'new' ? 'var(--alert)' : 'var(--mute)'}">${o.status === 'new' ? 'Nuovo ordine' : o.status === 'accepted' ? 'In preparazione' : o.status === 'ready' ? 'Pronto, in attesa del cliente' : 'Ordine chiuso'} · arrivato alle ${fmtTime(o.created_at)}</div>
-    <div class="hd mt8"><span class="num">${o.num}</span><span class="nm">${o.name}</span><span class="tag arrived">${LANGFLAG[o.lang] || o.lang}</span>
-      <span class="pz"><small>PIAZZOLA</small>${o.pitch}</span></div>
+    <div class="label" style="color:${o.status === 'ready' ? '#000' : 'var(--mute)'}">${o.status === 'new' ? 'In coda' : o.status === 'accepted' ? `In preparazione · pronto verso le ${fmtTime(o.ready_at)}` : o.status === 'ready' ? 'Pronto: batti lo scontrino e consegna' : 'Ordine chiuso'} · ${o.source === 'bar' ? 'ordine al banco' : 'dal portale'} · arrivato alle ${fmtTime(o.created_at)}</div>
+    <div class="hd mt8"><span class="num">${o.num}</span><span class="nm">${o.name || ''}</span>${o.source === 'portal' ? html`<span class="tag arrived">${LANGFLAG[o.lang] || o.lang}</span>` : nothing}
+      ${o.pitch ? html`<span class="pz"><small>PIAZZOLA</small>${o.pitch}</span>` : nothing}</div>
     ${o.phone ? html`<div class="mt8"><a class="sbtn" href="tel:${o.phone}">${ico('phone', 16)} ${o.phone}</a></div>` : nothing}
-    <div class="lines">${o.items.map(l => html`<div class="l"><span class="q">${l.qty}×</span><span class="n">${l.name?.it || tr(l.name)}</span><span>${money2(l.qty * l.price)}</span></div>`)}
-      <div class="l" style="font-weight:700"><span class="n">Totale da incassare</span><span>${money2(o.total)}</span></div></div>
+    ${open ? html`<div class="strows mt16">${stationRow(o, 'kitchen')}${stationRow(o, 'pizza')}</div>` : nothing}
+    <div class="label mt24" style="color:var(--mute)">Da battere in cassa</div>
+    <div class="lines" style="margin-top:8px">${rows.map(l => html`<div class="l"><span class="q">${l.qty}×</span><span class="n">${l.nm}</span><span class="small">${l.qty > 1 ? money2(l.price) + ' cad.' : ''}</span><span>${money2(l.qty * l.price)}</span></div>`)}
+      <div class="l tot"><span class="n">Totale</span><span>${money2(o.total)}</span></div></div>
     ${o.notes ? html`<div class="notebox"><b>Note:</b> ${o.notes}</div>` : nothing}
-    ${o.status === 'new' ? html`
-      <div class="label mt24" style="color:var(--mute)">Pronto tra quanti minuti?</div>
-      <div class="mins">${opts.map(m => html`<button class=${m === def ? 'on' : ''} @click=${() => { st.mins = m; draw(); }}><b>${m}</b><span>MIN</span></button>`)}</div>
-      <div class="actions"><button class="btn btn-line" style="max-width:220px" ?disabled=${st.busy} @click=${() => { st.modal = { reject: o }; draw(); }}>Rifiuta</button>
-        <button class="btn btn-green" ?disabled=${st.busy} @click=${() => accept(o, def)}>Accetta · pronto alle ${fmtTime(Date.now() + def * 60000)}</button></div>` : nothing}
-    ${o.status === 'accepted' ? html`
-      <div class="mt24" style="font-size:18px">Pronto alle <b>${fmtTime(o.ready_at)}</b> · ${left >= 0 ? `tra ${left} min` : html`<b style="color:var(--alert)">in ritardo di ${-left} min</b>`}</div>
-      <div class="actions"><button class="btn btn-line" style="max-width:180px" ?disabled=${st.busy} @click=${() => later(o, 5)}>+5 min</button>
-        <button class="btn btn-line" style="max-width:180px" ?disabled=${st.busy} @click=${() => later(o, 10)}>+10 min</button>
-        <button class="btn btn-green" ?disabled=${st.busy} @click=${() => upd('orders', o.id, { status: 'ready' })}>${ico('check')} Pronto</button></div>` : nothing}
-    ${o.status === 'ready' ? html`<div class="actions"><button class="btn btn-k" ?disabled=${st.busy} @click=${() => upd('orders', o.id, { status: 'collected' })}>${ico('euro')} Ritirato e pagato</button></div>` : nothing}
+    ${open ? html`<div class="actions">
+      ${o.status === 'new' ? html`<button class="btn btn-line" style="max-width:220px" ?disabled=${st.busy} @click=${() => { st.modal = { reject: o }; draw(); }}>Annulla ordine</button>` : nothing}
+      <button class="btn ${o.status === 'ready' ? 'btn-green' : 'btn-line'}" ?disabled=${st.busy} @click=${() => {
+        if (o.status !== 'ready' && !confirm(`L'ordine ${o.num} non risulta ancora pronto. Segnarlo consegnato lo stesso?`)) return;
+        upd('orders', o.id, { status: 'collected' }); }}>${ico('euro')} Scontrino fatto · Consegnato</button></div>` : nothing}
     ${o.status === 'rejected' && o.reject_reason ? html`<div class="mt16 small">Motivo: ${o.reject_reason}</div>` : nothing}
   </div>`;
 }
@@ -180,9 +267,54 @@ function rejectModal(o) {
   const reasons = ['Troppi ordini in questo momento', 'Un piatto è finito', 'Cucina in chiusura'];
   const send = r => { st.modal = null; upd('orders', o.id, { status: 'rejected', reject_reason: r || null }); };
   return html`<div class="modal top" @click=${e => { if (e.target === e.currentTarget) { st.modal = null; draw(); } }}><div class="box wide">
-    <div style="font-weight:700;font-size:20px">Rifiuta l'ordine ${o.num}?</div><div class="small mt8">Il cliente vede il motivo sul telefono.</div>
+    <div style="font-weight:700;font-size:20px">Annulla l'ordine ${o.num}?</div><div class="small mt8">${o.source === 'portal' ? 'Il cliente vede il motivo sul telefono.' : 'Sparisce dai tablet di cucina e pizzeria.'}</div>
     <div class="opts">${reasons.map(r => html`<button @click=${() => send(r)}>${r}</button>`)}<button @click=${() => send('')}>Senza motivo</button>
-    <button class="on" @click=${() => { st.modal = null; draw(); }}>Non rifiutare</button></div></div></div>`;
+    <button class="on" @click=${() => { st.modal = null; draw(); }}>Non annullare</button></div></div></div>`;
+}
+// nuovo ordine al banco: tocchi i piatti, nome e piazzola facoltativi
+function newOrderModal(d) {
+  const tv = st.settings?.takeaway_venue || 'rest';
+  const secs = st.sections.filter(s => s.venue === tv && s.kind === 'menu').map(s => ({ s, items: st.items.filter(i => i.section_id === s.id && i.price != null) })).filter(x => x.items.length);
+  const sec = secs.find(x => x.s.id === d.sec) || secs[0];
+  const byId = id => st.items.find(i => i.id === id);
+  const lines = Object.entries(d.cart).filter(([, n]) => n > 0).map(([id, n]) => ({ i: byId(Number(id)), n })).filter(x => x.i);
+  const tot = lines.reduce((a, x) => a + x.n * x.i.price, 0);
+  const add = (i, k) => { d.cart[i.id] = Math.max(0, (d.cart[i.id] || 0) + k); draw(); };
+  const close = () => { st.modal = null; draw(); };
+  if (d.done) return html`<div class="modal top"><div class="box wide" style="text-align:center">
+    <div class="label" style="color:var(--mute)">Ordine inviato a ${d.done.st}</div>
+    <div class="lovelo" style="font-size:96px;line-height:1.1;margin-top:10px">${d.done.num}</div>
+    <div style="font-size:18px">Di' al cliente il numero <b>${d.done.num}</b>: lo chiamate quando è pronto.</div>
+    <div class="actions"><button class="btn btn-k" @click=${close}>Fatto</button></div></div></div>`;
+  const send = async e => {
+    e.preventDefault();
+    if (!lines.length) return;
+    const f = Object.fromEntries(new FormData(e.target));
+    st.busy = true; draw();
+    try {
+      const r = await q(sb.rpc('bar_order', { p: { name: f.name || '', pitch: f.pitch || '', notes: f.notes || '', items: lines.map(x => ({ id: x.i.id, qty: x.n })) } }));
+      const sts = [...new Set(lines.map(x => st.sections.find(s => s.id === x.i.section_id)?.station === 'pizza' ? 'pizzeria' : 'cucina'))];
+      d.done = { num: r.num, st: sts.join(' e ') };
+      st.sel = r.id;
+    } catch (err) { flash(/sold_out/.test(err.message) ? 'Un piatto è esaurito: toglilo e riprova' : 'Non inviato: ' + err.message); }
+    st.busy = false; await loadOrders(); draw();
+  };
+  return html`<div class="modal top" @click=${e => { if (e.target === e.currentTarget) close(); }}><div class="box wide nobox">
+    <div style="font-weight:700;font-size:20px">Nuovo ordine al banco</div>
+    <div class="small mt8">Batti prima lo scontrino in cassa, poi inseriscilo qui: arriva sui tablet di cucina e pizzeria con il suo numero.</div>
+    <div class="turns mt16">${secs.map(x => html`<button type="button" class="sbtn ${x === sec ? 'k' : ''}" @click=${() => { d.sec = x.s.id; draw(); }}>${x.s.name.it}</button>`)}</div>
+    <div class="pick">${(sec?.items || []).map(i => html`<button type="button" class="${d.cart[i.id] ? 'on' : ''}" ?disabled=${!i.available} @click=${() => add(i, 1)}>
+      <span>${i.name.it}</span><small>${i.available ? money2(i.price) : 'esaurito'}</small>${d.cart[i.id] ? html`<b class="cnt">${d.cart[i.id]}</b>` : nothing}</button>`)}</div>
+    <form class="mform mt16" @submit=${send}>
+      <div class="lines" style="margin-top:0">${lines.length ? lines.map(x => html`<div class="l"><button type="button" class="q" @click=${() => add(x.i, -1)}>−</button><span class="n">${x.n} × ${x.i.name.it}</span><span>${money2(x.n * x.i.price)}</span><button type="button" class="q" @click=${() => add(x.i, 1)}>+</button></div>`)
+        : html`<div class="l"><span class="n small">Tocca i piatti qui sopra</span></div>`}
+        ${lines.length ? html`<div class="l tot"><span class="n">Totale</span><span>${money2(tot)}</span></div>` : nothing}</div>
+      <div class="two"><label class="field"><span class="label">Nome (facoltativo)</span><input name="name" maxlength="60"></label>
+        <label class="field"><span class="label">Piazzola (facoltativa)</span><input name="pitch" maxlength="12"></label></div>
+      <label class="field"><span class="label">Note per la cucina</span><input name="notes" maxlength="400"></label>
+      <div class="actions" style="margin-top:6px"><button type="button" class="btn btn-line" @click=${close}>Annulla</button>
+        <button class="btn btn-k" ?disabled=${st.busy || !lines.length}>Invia${lines.length ? ' · ' + money2(tot) : ''}</button></div>
+    </form></div></div>`;
 }
 
 // ---------------------------------------------------------------- prenotazioni
@@ -359,15 +491,15 @@ function draw() {
     render(html`${loginView(st, draw, start, 'Staff · asporto e prenotazioni')}${st.me && !st.me.role ? html`<div class="center small">Questo utente non ha i permessi dello staff. <a href="#" @click=${logout}>Esci</a></div>` : nothing}`, $app);
     return;
   }
-  const body = st.tab === 'prenotazioni' ? prenotazioni() : st.tab === 'esauriti' ? esauriti() : asporto();
+  const body = st.tab === 'prenotazioni' ? prenotazioni() : st.tab === 'esauriti' ? esauriti() : STATIONS[st.tab] ? stationView(STATIONS[st.tab]) : bar();
   render(html`${header()}${body}
     ${!st.armed ? html`<div class="overlay" @click=${arm}><div class="box"><div class="hand">Pronti?</div>
       <div class="mt16" style="font-size:18px">Tocca lo schermo per attivare l'avviso sonoro e tenere acceso il tablet.</div>
       <button class="btn mt24" style="background:var(--rest);color:#000">${ico('bell')} Attiva</button></div></div>` : nothing}
-    ${st.modal === 'menu' ? menuModal() : st.modal?.reject ? rejectModal(st.modal.reject) : st.modal?.newres ? newResModal(st.modal.newres) : st.modal?.table ? tableModal(st.modal) : nothing}
+    ${st.modal === 'menu' ? menuModal() : st.modal?.reject ? rejectModal(st.modal.reject) : st.modal?.neworder ? newOrderModal(st.modal.neworder) : st.modal?.newres ? newResModal(st.modal.newres) : st.modal?.table ? tableModal(st.modal) : nothing}
     ${st.err ? html`<div class="toast">${st.err}</div>` : nothing}`, $app);
 }
-window.addEventListener('hashchange', () => { st.tab = location.hash.replace('#', '') || 'asporto'; draw(); if (st.me?.role) loadAll(); });
+window.addEventListener('hashchange', () => { st.tab = tabFromHash(); st.modal = null; draw(); if (st.me?.role) loadAll(); });
 
 async function start() {
   st.me = await currentProfile();
