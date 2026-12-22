@@ -341,3 +341,56 @@ img{display:block;max-width:100%}
 .vq{display:flex;flex-direction:column;gap:4px;align-items:center}
 .vq small{font-size:11px;color:var(--mute);max-width:110px;text-align:center;line-height:1.15}
 .stepper button[disabled]{opacity:.35}
+
+/* telefono con prefisso */
+.field.tel{display:flex;gap:14px}
+.field.tel .cc{flex:none;width:96px;border-right:1.5px dashed var(--dash)}
+.field.tel .nr{flex:1;min-width:0}
+
+/* ---- avvisi sull'ordine: pagina, striscia in tutte le pagine, schermo intero ---- */
+.ohero{margin:4px 20px 0;border-radius:28px;padding:20px 22px 22px;background:#000;color:var(--iv)}
+.ohero .top{display:flex;align-items:center;justify-content:space-between}
+.ohero .top .lovelo{font-size:44px;line-height:1}
+.ohero .hand{font-size:42px;line-height:1.05;margin-top:6px}
+.ohero p{font-size:17px;font-weight:600;line-height:1.4;margin-top:10px}
+.ohero .eta{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:18px}
+.ohero .eta .label{display:block;opacity:.75;margin-bottom:6px}
+.ohero .eta .lovelo{font-size:52px;line-height:.9}
+.ohero .in{font-weight:700;font-size:15px;text-align:right}
+.ohero .prog{height:8px;border-radius:9px;background:rgba(236,231,209,.22);margin-top:18px;overflow:hidden}
+.ohero .prog i{display:block;height:100%;width:38%;border-radius:9px;background:var(--iv)}
+.ohero.accepted .prog i{background:var(--rest);animation:slide 1.8s ease-in-out infinite alternate}
+.ohero.new .prog i{width:12%}
+.ohero.ready{background:var(--rest);color:#000;animation:glow 1.1s ease-in-out infinite alternate}
+.ohero.rejected,.ohero.cancelled{background:var(--alert);color:#000}
+.ohero.collected{background:var(--iv3);color:#000}
+@keyframes slide{to{transform:translateX(163%)}}
+@keyframes glow{to{box-shadow:0 0 0 9px rgba(127,167,61,.38)}}
+.keep{display:flex;gap:12px;align-items:center;margin:14px 20px 0;padding:12px 16px;border:1.5px dashed #000;border-radius:18px;font-size:14px;font-weight:600;line-height:1.4}
+.livebars{position:sticky;top:0;z-index:18}
+.livebar{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 16px;background:#000;color:var(--iv);text-decoration:none;border-bottom:1.5px solid rgba(236,231,209,.25)}
+.livebar .lovelo{font-size:28px;line-height:1}
+.livebar .tx{flex:1;min-width:0}
+.livebar b{display:block;font-size:16px}
+.livebar small{font-size:13px;opacity:.85}
+.livebar .go{display:flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:99px;background:var(--iv);color:#000;font-weight:700;font-size:13px;white-space:nowrap}
+.livebar.ready{background:var(--rest);color:#000;min-height:72px;animation:flash 1s steps(1) infinite}
+.livebar.ready b{font-size:19px}
+.livebar.ready .go{background:#000;color:var(--iv)}
+@keyframes flash{50%{background:#B8E07A}}
+.haslive .sticky-chips{top:60px}
+.haslive .sech{scroll-margin-top:126px}
+.notice{position:fixed;left:50%;top:14px;transform:translateX(-50%);width:min(480px,calc(100vw - 28px));z-index:55;display:flex;align-items:center;gap:14px;background:var(--rest);color:#000;border:2px solid #000;border-radius:20px;padding:16px 18px;font-size:17px;text-decoration:none;animation:drop .35s ease-out}
+@keyframes drop{from{transform:translate(-50%,-130%)}}
+.alertscreen{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 28px calc(28px + var(--safe-b));background:var(--rest);color:#000;cursor:pointer;overflow:auto}
+.alertscreen.ready{animation:flash 1s steps(1) infinite}
+.alertscreen.rejected{background:var(--alert)}
+.alertscreen .ring{width:104px;height:104px;border-radius:999px;background:#000;color:var(--iv);display:flex;align-items:center;justify-content:center;margin-bottom:22px;flex:none}
+.alertscreen.ready .ring{animation:shake .5s ease-in-out infinite alternate}
+.alertscreen .num{font-size:110px;line-height:1}
+.alertscreen .hand{font-size:46px;line-height:1.05;margin-top:10px}
+.alertscreen p{font-size:18px;font-weight:600;line-height:1.4;max-width:380px;margin-top:12px}
+.alertscreen .btn{max-width:360px;margin-top:28px;min-height:62px;font-size:19px;flex:none}
+@keyframes shake{from{transform:rotate(-12deg)}to{transform:rotate(12deg)}}
+@media (min-width:900px){.ohero,.keep{max-width:640px}}
+@media (prefers-reduced-motion:reduce){.alertscreen,.alertscreen .ring,.livebar,.ohero,.ohero .prog i,.notice{animation:none!important}}

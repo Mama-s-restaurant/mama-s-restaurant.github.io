@@ -48,7 +48,7 @@ await g.locator('.cartbar a').click(); await wait(800);
 await g.locator('.cline', { hasNotText: '+' }).first().locator('.varybtn').click(); await wait(300);
 await g.locator('.vq .m').click(); await g.locator('.vchip').nth(1).click(); await g.locator('.vfoot .btn').click(); await wait(400);
 ok(await g.locator('.cline').count() === 3 && /27[,.]00/.test(await txt(g.locator('.ctotal'))), 'carrello: 3 righe, totale 27 €'); await shot(g, 'ospite-carrello');
-await g.fill('input[autocomplete=name]', 'Lukas Weber'); await g.locator('.two input').first().fill('b207'); await g.locator('.check input').click();
+await g.fill('input[autocomplete=name]', 'Lukas Weber'); await g.fill('input[name=pitch]', 'b207'); await g.fill('input[name=phone]', '0151 23456789'); await g.locator('.check input').click();
 // nel frattempo finiscono i funghi
 const s = await page(1280, 800);
 await s.goto(B + 'staff.html#esauriti'); await login(s, 'bar@x.it'); await s.locator('.overlay').click(); await wait(300);
@@ -60,7 +60,7 @@ await sw.click(); await wait(500);
 await g.locator('.cline', { hasText: '+' }).first().locator('.varybtn').click(); await wait(400);
 await g.reload(); await wait(1500); // di nuovo disponibile
 await g.locator('.cline', { hasText: '+' }).first().locator('.varybtn').click(); await wait(300); await g.locator('.vextra button').nth(11).click(); await g.locator('.vfoot .btn').click(); await wait(300);
-await g.fill('input[autocomplete=name]', 'Lukas Weber'); await g.locator('.two input').first().fill('b207'); await g.locator('.check input').check();
+await g.fill('input[autocomplete=name]', 'Lukas Weber'); await g.fill('input[name=pitch]', 'b207'); await g.fill('input[name=phone]', '0151 23456789'); await g.locator('.check input').check();
 await g.locator('button[type=submit]').click(); await wait(1500);
 ok(/27[,.]00/.test(await txt(g.locator('.ctotal'))), 'ordine inviato: 27 €'); await g.locator('.cartlist').scrollIntoViewIfNeeded(); await shot(g, 'ospite-ordine');
 

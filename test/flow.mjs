@@ -21,7 +21,7 @@ log('cart', await g.$eval('.cartbar .tot', e => e.textContent));
 await g.click('.cartbar a'); await wait(600);
 await g.click('button[type=submit]'); await wait(300);
 log('validation:', await g.$eval('.errmsg', e => e.textContent));
-await g.type('input[autocomplete=name]', 'Lukas Weber'); await g.type('.two input', 'b207');
+await g.type('input[autocomplete=name]', 'Lukas Weber'); await g.type('input[name=pitch]', 'b207'); await g.type('input[name=phone]', '0151 23456789');
 await g.type('textarea', 'Ohne Zwiebeln bitte');
 await g.click('.check input'); await g.click('button[type=submit]'); await wait(1500);
 log('guest url', g.url()); await g.screenshot({ path: '/tmp/s/f-order-new.png', fullPage: true });
@@ -37,7 +37,7 @@ await clickText(s, '.mins button', '15'); await clickText(s, '.actions .btn', 'A
 await s.screenshot({ path: '/tmp/s/f-staff-acc.png' });
 // ospite aggiorna (polling 7s)
 await wait(7500); await g.screenshot({ path: '/tmp/s/f-order-acc.png', fullPage: true });
-log('guest status text', await g.$eval('.pagehead .hand', e => e.textContent));
+log('guest status text', await g.$eval('.ohero .hand', e => e.textContent));
 await clickText(s, '.actions .btn', 'Pronto'); await wait(500);
 // pausa asporto
 await s.click('.switch'); await wait(800);
@@ -59,7 +59,7 @@ const days = await h.$$('.days button:not([disabled])'); await days[1].click(); 
 await clickText(h, '.seg button', 'Diner'); 
 await h.click('.slots button:not([disabled])'); await wait(200);
 for (let i = 0; i < 6; i++) await h.click('.stepper .p');
-await h.type('input[autocomplete=name]', 'Jan de Vries'); await h.type('.two input', 'C47'); await h.click('.check input');
+await h.type('input[autocomplete=name]', 'Jan de Vries'); await h.type('input[name=pitch]', 'C47'); await h.type('input[name=phone]', '0612345678'); await h.click('.check input');
 await h.screenshot({ path: '/tmp/s/f-book-form.png', fullPage: true });
 await h.click('button[type=submit]'); await wait(1500);
 log('booking url', h.url()); await h.screenshot({ path: '/tmp/s/f-book-pending.png', fullPage: true });

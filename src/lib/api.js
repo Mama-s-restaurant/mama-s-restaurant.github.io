@@ -52,6 +52,9 @@ export function addMine(entry) {
   const list = [entry, ...mine().filter(x => x.token !== entry.token)].slice(0, 12);
   try { localStorage.setItem(MINE, JSON.stringify(list)); } catch (e) {}
 }
+export function patchMine(token, patch) {
+  try { localStorage.setItem(MINE, JSON.stringify(mine().map(x => x.token === token ? { ...x, ...patch } : x))); } catch (e) {}
+}
 export function dropOldMine() {
   const cutoff = Date.now() - 7 * 864e5;
   try { localStorage.setItem(MINE, JSON.stringify(mine().filter(x => (x.at || 0) > cutoff))); } catch (e) {}

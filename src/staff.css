@@ -353,3 +353,19 @@ body.staff{background:var(--iv) url(img/grain.png);font-size:15px}
 .pq button.on{background:#000;border-color:#000;color:var(--iv)}
 .modal.top .box.nobox{max-height:90vh;margin-top:5vh;margin-bottom:0;overflow:auto}
 .actions.stick{position:sticky;bottom:-22px;background:var(--iv);margin:12px -20px -22px;padding:12px 20px 18px;border-top:1.5px solid var(--line)}
+
+/* ---- attesa corretta dal bar e avviso forte (22/12) ---- */
+.waitcard{border:1.5px solid var(--line);background:var(--iv2);border-radius:20px;padding:14px 16px;margin-bottom:14px}
+.waitcard.man{border:2px solid #000;background:#fff}
+.waitcard .wr{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
+.waitcard .wr button{width:76px;height:60px;border-radius:16px;background:#000;color:var(--iv);font-weight:800;font-size:22px}
+.waitcard .wr button[disabled]{opacity:.3}
+.waitcard .v{font-size:18px;font-weight:700}
+.waitcard .v b{font-family:Lovelo;font-weight:400;font-size:42px}
+.alarmbar{position:fixed;left:0;right:0;top:0;z-index:95;display:flex;align-items:center;justify-content:center;gap:22px;min-height:120px;padding:18px 26px;background:var(--alert);color:#000;border-bottom:4px solid #000;animation:alarmflash .8s steps(1) infinite;pointer-events:none}
+.alarmbar b{display:block;font-size:32px;line-height:1.15}
+.alarmbar span{font-size:17px;font-weight:600}
+@keyframes alarmflash{50%{background:#FFD24A}}
+.vols{border:1.5px solid #000;border-radius:16px;padding:14px;display:grid;gap:12px}
+.vols>div:last-child{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.modal .opts .vols button{height:48px;padding:0;justify-content:center;font-size:15px}

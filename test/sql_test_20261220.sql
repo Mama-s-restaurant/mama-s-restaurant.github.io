@@ -8,11 +8,11 @@ update venues set season_from = rome_today() - 1, season_to = rome_today() + 1,
 update settings set takeaway_open = true where id = 1;
 set local role anon;
 select 'state pizza_only', takeaway_state()->>'pizza_only', takeaway_state()->>'open';
-select 'pizza ok', place_order(jsonb_build_object('name','Test','pitch','A1','consent',true,'items',
+select 'pizza ok', place_order(jsonb_build_object('name','Test','pitch','A1','phone','+4915123456789','consent',true,'items',
   jsonb_build_array(jsonb_build_object('id',(select i.id from menu_items i join menu_sections s on s.id=i.section_id where s.afternoon_takeaway and i.takeaway and i.available limit 1),'qty',1)))) ? 'token';
 savepoint a;
 do $$ begin
-  perform place_order(jsonb_build_object('name','Test','pitch','A2','consent',true,'items',
+  perform place_order(jsonb_build_object('name','Test','pitch','A2','phone','+4915123456789','consent',true,'items',
     jsonb_build_array(jsonb_build_object('id',(select i.id from menu_items i join menu_sections s on s.id=i.section_id where not s.afternoon_takeaway and s.venue='rest' and s.kind='menu' and i.takeaway and i.available limit 1),'qty',1))));
   raise notice 'FAIL: non-pizza accepted';
 exception when others then raise notice 'non-pizza refused: %', sqlerrm; end $$;

@@ -2,7 +2,7 @@
 import { html, render, nothing } from 'lit-html';
 import { sb } from './lib/api.js';
 import { setLang, tr } from './lib/i18n.js';
-import { ico, romeParts, addDays, fmtDay, fmtTime, money2, beep, logoFor } from './lib/util.js';
+import { ico, romeParts, addDays, fmtDay, fmtTime, money2, alarm, logoFor } from './lib/util.js';
 import { makeKey, parseKey, baseOf, extrasOf, canVary, cartLine, orderItem } from './lib/variants.js';
 import { currentProfile, loginView, logout } from './lib/auth.js';
 import { turniStore } from './lib/turniStore.js';
@@ -26,10 +26,13 @@ const st = {
   sel: null, mins: null, day: romeParts().date, bvenue: null,
   armed: false, conn: false, modal: null, err: '', loginErr: '', busy: false,
   seenOrders: { kitchen: new Set(), pizza: new Set() }, seenReady: new Set(), seenRes: new Set(), ta: null, bell: null,
+  alert: null,                // avviso che suona finché qualcuno tocca lo schermo
+  waitEdit: null, vol: 1,
 };
 const turni = turniStaff({ store: turniStore, draw: () => draw() });
 // i dipendenti con accesso personale vedono solo i turni
 const onlyShifts = () => st.me?.role === 'dipendente';
+try { st.vol = Number(localStorage.getItem('mamas_staff_vol')) || 1; } catch (e) {}
 let audio = null, wake = null, chan = null;
 
 const LANGFLAG = { it: 'IT', de: 'DE', nl: 'NL', en: 'EN', fr: 'FR' };
@@ -58,21 +61,22 @@ async function loadOrders() {
   // ieri: solo quelli rimasti aperti
   st.orders = rows.filter(o => o.day === today || ['new', 'accepted', 'ready'].includes(o.status));
   // suoni: cucina e pizzeria per i loro ordini nuovi, il bar quando un ordine è tutto pronto
-  let ding = false, soft = false;
+  let msg = '';
   for (const s of ['kitchen', 'pizza']) {
     const fresh = st.orders.filter(o => ['new', 'accepted'].includes(o.status) && (s === 'pizza' ? o.needs_pizza : o.needs_kitchen) && !st.seenOrders[s].has(o.id));
     fresh.forEach(o => st.seenOrders[s].add(o.id));
-    if (fresh.length && st.tab === (s === 'pizza' ? 'pizzeria' : 'cucina')) ding = true;
+    if (fresh.length && st.tab === (s === 'pizza' ? 'pizzeria' : 'cucina')) msg = `Nuovo ordine ${nums(fresh)}`;
   }
   const ready = st.orders.filter(o => o.status === 'ready' && !st.seenReady.has(o.id));
   ready.forEach(o => st.seenReady.add(o.id));
-  if (ready.length && st.tab === 'bar') soft = true;
-  if (st.loadedOnce && ding) ring(); else if (st.loadedOnce && soft && st.armed) beep(audio, 1);
+  if (ready.length && st.tab === 'bar') msg = `Pronto da consegnare: ${nums(ready)}`;
+  if (st.loadedOnce && msg) notify(msg);
   if (st.sel && !st.orders.find(o => o.id === st.sel)) st.sel = null;
   // orari stimati con la coda (piatti per ordine, forno, cuochi)
   try { const etas = await q(sb.rpc('order_etas')); etas.forEach(x => { const o = st.orders.find(y => y.id === x.id); if (o) o.ready_at = x.eta; }); } catch (e) {}
   await loadTa();
 }
+const nums = list => list.map(o => '#' + o.num).join(', ');
 async function loadTa() { try { st.ta = await q(sb.rpc('takeaway_state')); } catch (e) {} }
 async function loadRes() {
   const today = romeParts().date;
@@ -84,7 +88,8 @@ async function loadRes() {
   st.res = day; st.pending = pend;
   const fresh = pend.filter(r => !st.seenRes.has(r.id));
   fresh.forEach(r => st.seenRes.add(r.id));
-  if (fresh.length && st.loadedOnce) ring();
+  // cucina e pizzeria non gestiscono i tavoli: lì suonano solo gli ordini
+  if (fresh.length && st.loadedOnce && !STATIONS[st.tab]) notify(fresh.length === 1 ? `Nuova richiesta di tavolo: ${fresh[0].people} persone, ${fmtDay(fresh[0].day, { weekday: 'short', day: 'numeric', month: 'short' })} alle ${fresh[0].time}` : `${fresh.length} nuove richieste di tavolo`);
 }
 async function loadAll() {
   if (onlyShifts() || st.tab === 'turni') await turni.load();
@@ -104,16 +109,27 @@ function subscribe() {
   chan = sb.channel('staff')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => loadOrders().then(draw))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, () => loadRes().then(draw))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => reloadSettings().then(draw))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => Promise.all([reloadSettings(), loadTa()]).then(draw))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => reloadItems().then(draw))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ingredients' }, () => reloadIngredients().then(draw))
     .subscribe(status => { st.conn = status === 'SUBSCRIBED'; draw(); });
 }
 
 // ---------------------------------------------------------------- suono e schermo
-function ring() { if (st.armed) beep(audio, 3); try { navigator.vibrate?.([300, 150, 300]); } catch (e) {} }
+function play(times) {
+  if (!audio) return;
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+  alarm(audio, times, st.vol);
+}
+// avviso forte, ripetuto ogni 7 secondi finché qualcuno tocca lo schermo (al massimo 5 minuti)
+function notify(text) { st.alert = { text, n: 1 }; ring(); draw(); }
+setInterval(() => { if (st.alert && st.alert.n < 43) { st.alert.n++; ring(); } }, 7000);
+document.addEventListener('pointerdown', () => { if (st.alert) { st.alert = null; setTimeout(draw, 0); } }, true);
+function setVol(v) { st.vol = v; try { localStorage.setItem('mamas_staff_vol', String(v)); } catch (e) {} arm(); }
+function ring() { if (st.armed) play(3); try { navigator.vibrate?.([300, 150, 300]); } catch (e) {} }
 async function arm() {
-  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); beep(audio, 1); } catch (e) {}
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // iPad: suona anche in modalità silenziosa
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); play(1); } catch (e) {}
   try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {}
   st.armed = true; draw();
 }
@@ -130,8 +146,8 @@ setInterval(() => {
   const s = STATIONS[st.tab];
   if (s) {
     const list = todo(s);
-    if (list.length && !list.some(o => sStart(o, s)) && list.some(o => minsSince(o.created_at) >= 2)) beep(audio, 2);
-  } else if (st.tab === 'prenotazioni' && (st.pending || []).some(r => r.day === romeParts().date)) beep(audio, 2);
+    if (list.length && !list.some(o => sStart(o, s)) && list.some(o => minsSince(o.created_at) >= 2)) play(2);
+  } else if (st.tab === 'prenotazioni' && (st.pending || []).some(r => r.day === romeParts().date)) play(2);
 }, 60000);
 setInterval(() => { if (document.visibilityState === 'visible') loadAll(); }, 30000); // riserva se il tempo reale cade
 setInterval(draw, 30000); // aggiorna i minuti trascorsi
@@ -154,6 +170,19 @@ async function step(o, station, what) {
 }
 async function setTakeaway(open, wait) {
   try { await q(sb.rpc('set_takeaway', { p_open: open, p_wait: wait })); await reloadSettings(); await loadTa(); } catch (e) { flash('Errore: ' + e.message); }
+  draw();
+}
+
+// attesa mostrata ai clienti: il bar la corregge a passi di 5 minuti (null = calcolo automatico)
+let waitTimer = null;
+function changeWait(min) {
+  st.waitEdit = { min: min === null ? null : Math.max(5, Math.min(180, min)) };
+  clearTimeout(waitTimer); waitTimer = setTimeout(saveWait, min === null ? 0 : 700); draw();
+}
+async function saveWait() {
+  const e = st.waitEdit;
+  try { await q(sb.rpc('set_wait', { p_min: e.min })); await loadTa(); } catch (err) { flash('Attesa non salvata: ' + (err.message || 'errore')); }
+  if (st.waitEdit === e) st.waitEdit = null; // nel frattempo può essere cambiata ancora
   draw();
 }
 
@@ -184,7 +213,6 @@ function header() {
     <div class="tabs">${tabs.map(([k, l, n]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${l}${n ? html`<span class="n">${n}</span>` : nothing}</a>`)}</div>
     <div class="right">
       ${st.tab === 'bar' ? html`
-        ${st.ta ? html`<span class="waitinfo" title="Per un nuovo ordine piccolo, contando la coda di cucina e pizzeria">Attesa nuovo ordine <b>~${st.ta.wait} min</b></span>` : nothing}
         <span class="switch ${s.takeaway_open ? 'on' : ''}" @click=${() => setTakeaway(!s.takeaway_open, null)}><i></i>${s.takeaway_open ? 'Asporto aperto' : 'Asporto in pausa'}</span>` : nothing}
       <span class="conn ${st.conn ? 'ok' : ''}" title=${st.conn ? 'Collegato in tempo reale' : 'Riconnessione…'}></span>
       <button class="sbtn" @click=${() => { st.modal = 'menu'; draw(); }}>${ico('user', 16)} ${st.me?.display_name || ''}</button>
@@ -235,6 +263,19 @@ function orderCard(o) {
   return html`<button class="ocard ${o.status === 'ready' ? 'ready' : ''} ${st.sel === o.id ? 'sel' : ''}" @click=${() => { st.sel = o.id; draw(); }}>
     <span class="num">${o.num}</span><span class="who"><b>${o.name || (o.source === 'bar' ? 'Al banco' : '—')}</b><span>${o.pitch ? html`<span style="color:#000;font-weight:700">Piazzola ${o.pitch}</span> · ` : nothing}${n} art. · ${money2(o.total)} · ${fmtTime(o.created_at)}</span></span>${right}</button>`;
 }
+function waitCard() {
+  const ta = st.ta; if (!ta) return nothing;
+  const e = st.waitEdit, manual = e ? e.min !== null : ta.manual, w = e ? e.min ?? ta.wait_auto : ta.wait;
+  return html`<div class="waitcard ${manual ? 'man' : ''}">
+    <div class="label">Attesa mostrata ai clienti</div>
+    <div class="wr"><button aria-label="5 minuti in meno" ?disabled=${w <= 5} @click=${() => changeWait(Math.ceil(w / 5) * 5 - 5)}>−5</button>
+      <div class="v"><b>${w}</b> min</div>
+      <button aria-label="5 minuti in più" ?disabled=${w >= 180} @click=${() => changeWait(Math.floor(w / 5) * 5 + 5)}>+5</button></div>
+    ${manual ? html`<div class="small">Impostata da voi${ta.manual_at && !e ? ' alle ' + fmtTime(ta.manual_at) : ''}, vale solo per oggi. Il calcolo direbbe ${ta.wait_auto} min.</div>
+        <button class="sbtn mt8" @click=${() => changeWait(null)}>${ico('refresh', 16)} Torna al calcolo automatico</button>`
+      : html`<div class="small">Calcolata da sola su coda e piatti. Con − e + la cambiate voi.</div>`}
+  </div>`;
+}
 function bar() {
   const g = s => st.orders.filter(o => o.status === s);
   const done = st.orders.filter(o => ['collected', 'rejected', 'cancelled'].includes(o.status)).reverse();
@@ -242,6 +283,7 @@ function bar() {
   if (!o) o = g('ready')[0] || null;
   return html`<div class="split2">
     <div class="col-l">
+      ${waitCard()}
       <button class="btn btn-k" style="min-height:58px" @click=${() => { st.modal = { neworder: { cart: {}, sec: null } }; draw(); }}>${ico('plus', 20)} Nuovo ordine al banco</button>
       ${[['ready', 'Pronti da consegnare'], ['accepted', 'In preparazione'], ['new', 'In coda']].map(([k, l]) => html`<div class="grp"><div class="label"><span>${l}</span><span>${g(k).length}</span></div>
         ${g(k).length ? g(k).map(orderCard) : html`<div class="small" style="padding:4px 4px 8px">—</div>`}</div>`)}
@@ -530,7 +572,8 @@ function menuModal() {
     <div style="font-weight:700;font-size:18px">${st.me?.display_name || st.me?.email}</div>
     <div class="opts">
       ${st.me?.role === 'admin' ? html`<button @click=${() => { location.href = 'admin.html'; }}>Pagina admin ${ico('gear')}</button>` : nothing}
-      ${onlyShifts() ? nothing : html`<button @click=${() => { st.modal = null; arm(); }}>Prova il suono ${ico('bell')}</button>`}
+      ${onlyShifts() ? nothing : html`<div class="vols"><div><b>Volume dell'avviso</b><div class="small">Tocca per provarlo. Alza al massimo anche il volume del tablet.</div></div>
+        <div>${[[0.3, 'Normale'], [0.6, 'Forte'], [1, 'Massimo']].map(([v, l]) => html`<button class=${st.vol === v ? 'on' : ''} @click=${() => setVol(v)}>${l}</button>`)}</div></div>`}
       <button @click=${() => { location.reload(); }}>Ricarica ${ico('refresh')}</button>
       <button @click=${logout}>Esci ${ico('logout')}</button>
     </div></div></div>`;
@@ -552,6 +595,7 @@ function draw() {
       <div class="mt16" style="font-size:18px">Tocca lo schermo per attivare l'avviso sonoro e tenere acceso il tablet.</div>
       <button class="btn mt24" style="background:var(--rest);color:#000">${ico('bell')} Attiva</button></div></div>` : nothing}
     ${st.modal === 'menu' ? menuModal() : st.modal?.reject ? rejectModal(st.modal.reject) : st.modal?.neworder ? newOrderModal(st.modal.neworder) : st.modal?.newres ? newResModal(st.modal.newres) : st.modal?.table ? tableModal(st.modal) : nothing}
+    ${st.alert ? html`<div class="alarmbar" role="alert">${ico('bell', 40)}<div><b>${st.alert.text}</b><span>Tocca lo schermo per fermare il suono</span></div></div>` : nothing}
     ${st.err ? html`<div class="toast">${st.err}</div>` : nothing}`, $app);
 }
 window.addEventListener('hashchange', () => { st.tab = tabFromHash(); st.modal = null; draw(); if (st.me?.role) loadAll(); });
