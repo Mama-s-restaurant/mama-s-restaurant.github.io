@@ -17,7 +17,7 @@ alter table public.orders add column if not exists promised_at timestamptz;
 
 -- "+39 333 12 34 567", "0039333…" -> "+393331234567"; null se non è un numero internazionale
 create or replace function public.norm_phone(t text) returns text
-language sql immutable as $$
+language sql immutable set search_path = '' as $$
   select case when x ~ '^\+[1-9][0-9]{6,14}$' then x end
     from (select regexp_replace(regexp_replace(left(coalesce(t, ''), 40), '[^0-9+]', '', 'g'), '^00', '+') as x) q
 $$;
