@@ -3,6 +3,7 @@ import { html, render, nothing } from 'lit-html';
 import { sb } from './lib/api.js';
 import { setLang, tr } from './lib/i18n.js';
 import { ico, romeParts, addDays, fmtDay, fmtTime, money2, beep, logoFor } from './lib/util.js';
+import { makeKey, parseKey, baseOf, extrasOf, canVary, cartLine, orderItem } from './lib/variants.js';
 import { currentProfile, loginView, logout } from './lib/auth.js';
 import { turniStore } from './lib/turniStore.js';
 import { turniStaff } from './turniStaff.js';
@@ -21,7 +22,7 @@ function tabFromHash() {
 }
 const st = {
   me: undefined, tab: tabFromHash(),
-  orders: [], res: [], venues: [], sections: [], items: [], settings: null,
+  orders: [], res: [], venues: [], sections: [], items: [], ingredients: [], settings: null,
   sel: null, mins: null, day: romeParts().date, bvenue: null,
   armed: false, conn: false, modal: null, err: '', loginErr: '', busy: false,
   seenOrders: { kitchen: new Set(), pizza: new Set() }, seenReady: new Set(), seenRes: new Set(), ta: null, bell: null,
@@ -39,15 +40,16 @@ async function q(p) { const { data, error } = await p; if (error) throw error; r
 function flash(msg) { st.err = msg; draw(); setTimeout(() => { if (st.err === msg) { st.err = ''; draw(); } }, 4000); }
 
 // ---------------------------------------------------------------- dati
-const ITEMCOLS = 'id,section_id,name,price,available,takeaway,sort,visible';
+const ITEMCOLS = 'id,section_id,name,price,available,takeaway,sort,visible,ingredients';
 async function loadStatic() {
-  const [venues, sections, items, settings] = await Promise.all([
+  const [venues, sections, items, settings, ingredients] = await Promise.all([
     q(sb.from('venues').select('id,name,color,fg,booking,features,tables').order('sort')),
     q(sb.from('menu_sections').select('id,venue,kind,name,sort,station').order('sort')),
     q(sb.from('menu_items').select(ITEMCOLS).order('sort')),
     q(sb.from('settings').select('*').eq('id', 1).single()),
+    q(sb.from('ingredients').select('*').order('sort').order('id')),
   ]);
-  Object.assign(st, { venues, sections, items, settings });
+  Object.assign(st, { venues, sections, items, settings, ingredients });
   if (!st.bvenue) st.bvenue = venues.find(v => v.booking?.enabled)?.id;
 }
 async function loadOrders() {
@@ -94,6 +96,7 @@ async function loadAll() {
   draw();
 }
 const reloadItems = async () => { st.items = await q(sb.from('menu_items').select(ITEMCOLS).order('sort')); };
+const reloadIngredients = async () => { st.ingredients = await q(sb.from('ingredients').select('*').order('sort').order('id')); };
 const reloadSettings = async () => { st.settings = await q(sb.from('settings').select('*').eq('id', 1).single()); };
 
 function subscribe() {
@@ -103,6 +106,7 @@ function subscribe() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, () => loadRes().then(draw))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => reloadSettings().then(draw))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => reloadItems().then(draw))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ingredients' }, () => reloadIngredients().then(draw))
     .subscribe(status => { st.conn = status === 'SUBSCRIBED'; draw(); });
 }
 
@@ -164,6 +168,9 @@ const sReady = (o, s) => s === 'pizza' ? o.pizza_ready : o.kitchen_ready;
 const minsSince = t => Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000));
 // ordini da fare per una postazione: arrivati e non ancora pronti lì
 const todo = s => st.orders.filter(o => ['new', 'accepted'].includes(o.status) && needs(o, s) && !sReady(o, s));
+// varianti di una riga: "SENZA" in rosso, "+" in verde; al bar anche il prezzo delle aggiunte
+const lineVars = (l, prices) => !l.minus?.length && !l.plus?.length ? nothing : html`<span class="vars">${(l.minus || []).map(g => html`<span class="vm">SENZA ${g.name.it}</span>`)}${(l.plus || []).map(g => html`<span class="vp">+ ${g.name.it}${prices ? html`<i>${money2(g.price)}</i>` : nothing}</span>`)}</span>`;
+const varsId = l => `${(l.minus || []).map(g => g.id)}|${(l.plus || []).map(g => g.id)}`;
 const nQty = ls => ls.reduce((a, l) => a + l.qty, 0);
 
 function header() {
@@ -208,7 +215,7 @@ function ticket(o, s) {
   return html`<div class="ticket ${started ? 'go' : 'wait'} ${late ? 'late' : ''}">
     <div class="th"><span class="num">#${o.num}</span>
       <span class="tm">${started ? html`in preparazione da <b>${minsSince(started)} min</b>` : html`arrivato alle ${fmtTime(o.created_at)} · <b>${minsSince(o.created_at)} min</b> fa`}</span></div>
-    <div class="tl">${linesOf(o, s).map(l => html`<div><span class="q">${l.qty}</span><span>${l.name?.it || tr(l.name)}</span></div>`)}</div>
+    <div class="tl">${linesOf(o, s).map(l => html`<div><span class="q">${l.qty}</span><span class="nv">${l.name?.it || tr(l.name)}${lineVars(l)}</span></div>`)}</div>
     ${o.notes ? html`<div class="notebox">${o.notes}</div>` : nothing}
     ${otherN ? html`<div class="small mt8">+ ${otherN} ${other === 'pizza' ? (otherN === 1 ? 'pizza' : 'pizze') + ' dalla pizzeria' : 'dalla cucina'}</div>` : nothing}
     ${o.source === 'bar' ? html`<div class="small mt8">Ordine al banco${o.name ? ' · ' + o.name : ''}</div>` : nothing}
@@ -253,7 +260,7 @@ function detail(o) {
   const open = OPEN.includes(o.status);
   // righe uguali raggruppate, così si ribattono in cassa in un attimo
   const rows = [];
-  o.items.forEach(l => { const nm = l.name?.it || tr(l.name); const r = rows.find(x => x.nm === nm && x.price === l.price); if (r) r.qty += l.qty; else rows.push({ nm, qty: l.qty, price: l.price }); });
+  o.items.forEach(l => { const nm = l.name?.it || tr(l.name); const r = rows.find(x => x.nm === nm && x.price === l.price && varsId(x) === varsId(l)); if (r) r.qty += l.qty; else rows.push({ ...l, nm }); });
   return html`<div class="detail">
     <div class="label" style="color:${o.status === 'ready' ? '#000' : 'var(--mute)'}">${o.status === 'new' ? 'In coda' : o.status === 'accepted' ? `In preparazione · pronto verso le ${fmtTime(o.ready_at)}` : o.status === 'ready' ? 'Pronto: batti lo scontrino e consegna' : 'Ordine chiuso'} · ${o.source === 'bar' ? 'ordine al banco' : 'dal portale'} · arrivato alle ${fmtTime(o.created_at)}</div>
     <div class="hd mt8"><span class="num">${o.num}</span><span class="nm">${o.name || ''}</span>${o.source === 'portal' ? html`<span class="tag arrived">${LANGFLAG[o.lang] || o.lang}</span>` : nothing}
@@ -261,7 +268,7 @@ function detail(o) {
     ${o.phone ? html`<div class="mt8"><a class="sbtn" href="tel:${o.phone}">${ico('phone', 16)} ${o.phone}</a></div>` : nothing}
     ${open ? html`<div class="strows mt16">${stationRow(o, 'kitchen')}${stationRow(o, 'pizza')}</div>` : nothing}
     <div class="label mt24" style="color:var(--mute)">Da battere in cassa</div>
-    <div class="lines" style="margin-top:8px">${rows.map(l => html`<div class="l"><span class="q">${l.qty}×</span><span class="n">${l.nm}</span><span class="small">${l.qty > 1 ? money2(l.price) + ' cad.' : ''}</span><span>${money2(l.qty * l.price)}</span></div>`)}
+    <div class="lines" style="margin-top:8px">${rows.map(l => html`<div class="l"><span class="q">${l.qty}×</span><span class="n">${l.nm}${lineVars(l, true)}</span><span class="small">${l.qty > 1 ? money2(l.price) + ' cad.' : ''}</span><span>${money2(l.qty * l.price)}</span></div>`)}
       <div class="l tot"><span class="n">Totale</span><span>${money2(o.total)}</span></div></div>
     ${o.notes ? html`<div class="notebox"><b>Note:</b> ${o.notes}</div>` : nothing}
     ${open ? html`<div class="actions">
@@ -285,37 +292,40 @@ function newOrderModal(d) {
   const tv = st.settings?.takeaway_venue || 'rest';
   const secs = st.sections.filter(s => s.venue === tv && s.kind === 'menu').map(s => ({ s, items: st.items.filter(i => i.section_id === s.id && i.price != null) })).filter(x => x.items.length);
   const sec = secs.find(x => x.s.id === d.sec) || secs[0];
-  const byId = id => st.items.find(i => i.id === id);
-  const lines = Object.entries(d.cart).filter(([, n]) => n > 0).map(([id, n]) => ({ i: byId(Number(id)), n })).filter(x => x.i);
-  const tot = lines.reduce((a, x) => a + x.n * x.i.price, 0);
-  const add = (i, k) => { d.cart[i.id] = Math.max(0, (d.cart[i.id] || 0) + k); draw(); };
+  const lines = Object.entries(d.cart).filter(([, n]) => n > 0).map(([key, n]) => cartLine(key, n, st.items, st.ingredients)).filter(Boolean);
+  const tot = lines.reduce((a, l) => a + l.q * l.price, 0);
+  const add = (key, k) => { const n = Math.min(20, (d.cart[key] || 0) + k); if (n > 0) d.cart[key] = n; else delete d.cart[key]; draw(); };
+  const count = id => lines.reduce((a, l) => a + (l.it.id === id ? l.q : 0), 0);
   const close = () => { st.modal = null; draw(); };
   if (d.done) return html`<div class="modal top"><div class="box wide" style="text-align:center">
     <div class="label" style="color:var(--mute)">Ordine inviato a ${d.done.st}</div>
     <div class="lovelo" style="font-size:96px;line-height:1.1;margin-top:10px">${d.done.num}</div>
     <div style="font-size:18px">Di' al cliente il numero <b>${d.done.num}</b>: lo chiamate quando è pronto.</div>
     <div class="actions"><button class="btn btn-k" @click=${close}>Fatto</button></div></div></div>`;
+  if (d.vary) return varyPanel(d);
   const send = async e => {
     e.preventDefault();
     if (!lines.length) return;
     const f = Object.fromEntries(new FormData(e.target));
     st.busy = true; draw();
     try {
-      const r = await q(sb.rpc('bar_order', { p: { name: f.name || '', pitch: f.pitch || '', notes: f.notes || '', items: lines.map(x => ({ id: x.i.id, qty: x.n })) } }));
-      const sts = [...new Set(lines.map(x => st.sections.find(s => s.id === x.i.section_id)?.station === 'pizza' ? 'pizzeria' : 'cucina'))];
+      const r = await q(sb.rpc('bar_order', { p: { name: f.name || '', pitch: f.pitch || '', notes: f.notes || '', items: lines.map(l => orderItem(l.key, l.q)) } }));
+      const sts = [...new Set(lines.map(x => st.sections.find(s => s.id === x.it.section_id)?.station === 'pizza' ? 'pizzeria' : 'cucina'))];
       d.done = { num: r.num, st: sts.join(' e ') };
       st.sel = r.id;
-    } catch (err) { flash(/sold_out/.test(err.message) ? 'Un piatto è esaurito: toglilo e riprova' : 'Non inviato: ' + err.message); }
+    } catch (err) { flash(/extra_sold_out/.test(err.message) ? 'Un ingrediente aggiunto è finito: toglilo e riprova' : /sold_out/.test(err.message) ? 'Un piatto è esaurito: toglilo e riprova' : 'Non inviato: ' + err.message); }
     st.busy = false; await loadOrders(); draw();
   };
   return html`<div class="modal top" @click=${e => { if (e.target === e.currentTarget) close(); }}><div class="box wide nobox">
     <div style="font-weight:700;font-size:20px">Nuovo ordine al banco</div>
     <div class="small mt8">Batti prima lo scontrino in cassa, poi inseriscilo qui: arriva sui tablet di cucina e pizzeria con il suo numero.</div>
     <div class="turns mt16">${secs.map(x => html`<button type="button" class="sbtn ${x === sec ? 'k' : ''}" @click=${() => { d.sec = x.s.id; draw(); }}>${x.s.name.it}</button>`)}</div>
-    <div class="pick">${(sec?.items || []).map(i => html`<button type="button" class="${d.cart[i.id] ? 'on' : ''}" ?disabled=${!i.available} @click=${() => add(i, 1)}>
-      <span>${i.name.it}</span><small>${i.available ? money2(i.price) : 'esaurito'}</small>${d.cart[i.id] ? html`<b class="cnt">${d.cart[i.id]}</b>` : nothing}</button>`)}</div>
+    <div class="pick">${(sec?.items || []).map(i => html`<button type="button" class="${count(i.id) ? 'on' : ''}" ?disabled=${!i.available} @click=${() => add(i.id, 1)}>
+      <span>${i.name.it}</span><small>${i.available ? money2(i.price) : 'esaurito'}</small>${count(i.id) ? html`<b class="cnt">${count(i.id)}</b>` : nothing}</button>`)}</div>
     <form class="mform mt16" @submit=${send}>
-      <div class="lines" style="margin-top:0">${lines.length ? lines.map(x => html`<div class="l"><button type="button" class="q" @click=${() => add(x.i, -1)}>−</button><span class="n">${x.n} × ${x.i.name.it}</span><span>${money2(x.n * x.i.price)}</span><button type="button" class="q" @click=${() => add(x.i, 1)}>+</button></div>`)
+      <div class="lines" style="margin-top:0">${lines.length ? lines.map(l => html`<div class="l"><button type="button" class="q" @click=${() => add(l.key, -1)}>−</button><span class="n">${l.q} × ${l.it.name.it}${lineVars(l, true)}</span>
+        ${canVary(l.it, st.ingredients) ? html`<button type="button" class="sbtn" @click=${() => { const k = parseKey(l.key); d.vary = { key: l.key, id: l.it.id, minus: k.minus, plus: k.plus }; draw(); }}>Modifica</button>` : nothing}
+        <span>${money2(l.q * l.price)}</span><button type="button" class="q" @click=${() => add(l.key, 1)}>+</button></div>`)
         : html`<div class="l"><span class="n small">Tocca i piatti qui sopra</span></div>`}
         ${lines.length ? html`<div class="l tot"><span class="n">Totale</span><span>${money2(tot)}</span></div>` : nothing}</div>
       <div class="two"><label class="field"><span class="label">Nome (facoltativo)</span><input name="name" maxlength="60"></label>
@@ -324,6 +334,29 @@ function newOrderModal(d) {
       <div class="actions" style="margin-top:6px"><button type="button" class="btn btn-line" @click=${close}>Annulla</button>
         <button class="btn btn-k" ?disabled=${st.busy || !lines.length}>Invia${lines.length ? ' · ' + money2(tot) : ''}</button></div>
     </form></div></div>`;
+}
+
+// varianti di un pezzo dell'ordine al banco
+function varyPanel(d) {
+  const v = d.vary, it = st.items.find(i => i.id === v.id);
+  const base = baseOf(it, st.ingredients), extras = extrasOf(it, st.ingredients);
+  const flip = (a, b, id) => { v[a] = v[a].includes(id) ? v[a].filter(x => x !== id) : [...v[a], id]; v[b] = v[b].filter(x => x !== id); draw(); };
+  const line = cartLine(makeKey(v.id, v.minus, v.plus), 1, st.items, st.ingredients);
+  const back = () => { d.vary = null; draw(); };
+  const save = () => {
+    if (d.cart[v.key] > 1) d.cart[v.key]--; else delete d.cart[v.key];
+    d.cart[line.key] = Math.min(20, (d.cart[line.key] || 0) + 1);
+    back();
+  };
+  return html`<div class="modal top"><div class="box wide nobox">
+    <div style="font-weight:700;font-size:20px">${it.name.it}</div>
+    <div class="small mt8">${d.cart[v.key] > 1 ? `Modifichi 1 pezzo su ${d.cart[v.key]}: gli altri restano uguali.` : 'Tocca per togliere o aggiungere.'}</div>
+    ${base.length ? html`<div class="label mt16">Togli (il prezzo non cambia)</div>
+      <div class="vpk">${base.map(g => html`<button type="button" class=${v.minus.includes(g.id) ? 'off' : ''} @click=${() => flip('minus', 'plus', g.id)}><span>${g.name.it}</span></button>`)}</div>` : nothing}
+    ${extras.length ? html`<div class="label mt16">Aggiungi</div>
+      <div class="vpk">${extras.map(g => html`<button type="button" class=${v.plus.includes(g.id) ? 'on' : ''} ?disabled=${!g.available || (!v.plus.includes(g.id) && v.plus.length >= 15)} @click=${() => flip('plus', 'minus', g.id)}><span>${g.name.it}</span><small>${g.available ? '+ ' + money2(g.price) : 'finito'}</small></button>`)}</div>` : nothing}
+    <div class="actions stick"><button type="button" class="btn btn-line" @click=${back}>Annulla</button><button type="button" class="btn btn-k" @click=${save}>Salva · ${money2(line.price)}</button></div>
+  </div></div>`;
 }
 
 // ---------------------------------------------------------------- prenotazioni
@@ -477,10 +510,18 @@ function esauriti() {
     i.available = !i.available; draw();
     try { await q(sb.rpc('set_item_available', { p_id: i.id, p_available: i.available })); } catch (e) { i.available = !i.available; flash('Errore: ' + e.message); draw(); }
   };
-  return html`<div class="small" style="padding:14px 18px 0">Tocca un piatto per segnarlo esaurito: sparisce dall'asporto e nel menu compare "Esaurito". Ricordati di rimetterlo disponibile.</div>
+  const toggleIng = async g => {
+    g.available = !g.available; draw();
+    try { await q(sb.rpc('set_ingredient_available', { p_id: g.id, p_available: g.available })); } catch (e) { g.available = !g.available; flash('Errore: ' + e.message); draw(); }
+  };
+  const extras = st.ingredients.filter(g => g.add_to?.length);
+  return html`<div class="small" style="padding:14px 18px 0">Tocca un piatto per segnarlo esaurito: sparisce dall'asporto e nel menu compare "Esaurito". Ricordati di rimetterlo disponibile. In fondo trovi gli ingredienti: se uno è finito, non si può più aggiungere ai piatti.</div>
     <div class="avail">${groups.map(({ s, v, items }) => html`<div class="sec"><div class="label" style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${v?.color}"></span>${v?.name} · ${s.name.it}</div>
       ${items.map(i => html`<div class="row ${i.available ? '' : 'off'}"><b>${i.name.it}</b>
-        <span class="switch ${i.available ? 'on' : ''}" @click=${() => toggle(i)}><i></i>${i.available ? 'Disponibile' : 'Esaurito'}</span></div>`)}</div>`)}</div>`;
+        <span class="switch ${i.available ? 'on' : ''}" @click=${() => toggle(i)}><i></i>${i.available ? 'Disponibile' : 'Esaurito'}</span></div>`)}</div>`)}
+      ${extras.length ? html`<div class="sec long"><div class="label">Ingredienti da aggiungere (asporto)</div>
+        ${extras.map(g => html`<div class="row ${g.available ? '' : 'off'}"><b>${g.name.it}</b>
+          <span class="switch ${g.available ? 'on' : ''}" @click=${() => toggleIng(g)}><i></i>${g.available ? 'Disponibile' : 'Finito'}</span></div>`)}</div>` : nothing}</div>`;
 }
 
 // ---------------------------------------------------------------- shell

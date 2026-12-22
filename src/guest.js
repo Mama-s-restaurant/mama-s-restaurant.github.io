@@ -3,6 +3,7 @@ import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
 import { t, tr, setLang, getLang, detectLang, LANGS, allergenName, errorText, fmtDate } from './lib/i18n.js';
 import { ico, romeParts, serviceActive, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, inSeason } from './lib/util.js';
+import { makeKey, parseKey, baseOf, extrasOf, canVary, cartLine, orderItem, cleanKey, sumQty } from './lib/variants.js';
 import { loadContent, cachedContent, api, mine, addMine, dropOldMine } from './lib/api.js';
 
 // ------------------------------------------------------------------ stato
@@ -54,7 +55,7 @@ function topbar(title, opts = {}) {
 }
 function tabbar() {
   const r = st.route[0] || '';
-  const n = Object.values(st.cart).reduce((a, b) => a + b, 0);
+  const n = sumQty(st.cart);
   const tabs = [['', 'home', t('home')], ['locali', 'store', t('venues')], ['asporto', 'bag', t('tab_takeaway')], ['eventi', 'star', t('events')], ['mappa', 'map', t('map')]];
   const on = k => (k === r) || (k === 'locali' && r === 'v') || (k === 'asporto' && (r === 'carrello' || r === 'ordine'));
   return html`<div class="tabbar"><nav>${tabs.map(([k, i, l]) => html`
@@ -278,11 +279,63 @@ function taItems() {
   return sectionsOf(vid, 'menu').filter(s => !st.ta?.pizza_only || s.afternoon_takeaway).map(s => ({ s, items: itemsOf(s.id).filter(i => i.takeaway && i.price != null) })).filter(x => x.items.length);
 }
 function cartLines() {
-  const all = st.c.items;
-  return Object.entries(st.cart).map(([id, q]) => ({ it: all.find(i => String(i.id) === id), q })).filter(x => x.it && x.q > 0);
+  return Object.entries(st.cart).map(([key, q]) => cartLine(key, q, st.c.items, st.c.ingredients)).filter(x => x && x.q > 0);
 }
-function cartTotal() { return cartLines().reduce((a, { it, q }) => a + q * Number(it.price), 0); }
+function cartTotal() { return cartLines().reduce((a, l) => a + l.q * l.price, 0); }
 function setQty(id, q) { if (q <= 0) delete st.cart[id]; else st.cart[id] = Math.min(q, 20); saveCart(); draw(); }
+// sotto il nome del piatto: cosa manca e cosa c'è in più (carrello, elenco e stato dell'ordine)
+function varLines(l) {
+  if (!l.minus?.length && !l.plus?.length) return nothing;
+  return html`<span class="vars">${(l.minus || []).map(g => html`<span class="vm">${t('v_without', { x: getLang() === 'de' ? tr(g.name) : tr(g.name).replace(/^./, c => c.toLowerCase()) })}</span>`)}${(l.plus || []).map(g => html`<span class="vp">+ ${tr(g.name)}<i>${money2(g.price)}</i></span>`)}</span>`;
+}
+function openVary(it, key = null) {
+  const k = key ? parseKey(key) : { minus: [], plus: [] };
+  const max = key ? st.cart[key] : 20;
+  st.modal = { vary: it.id, key, minus: k.minus, plus: k.plus, n: key ? max : 1, max };
+  draw();
+}
+function saveVary() {
+  const m = st.modal, nk = makeKey(m.vary, m.minus, m.plus);
+  if (m.key) { // le altre porzioni uguali restano com'erano
+    const rest = (st.cart[m.key] || 0) - m.n;
+    if (rest > 0) st.cart[m.key] = rest; else delete st.cart[m.key];
+  }
+  st.cart[nk] = Math.min(20, (st.cart[nk] || 0) + m.n);
+  st.modal = null; saveCart(); draw();
+}
+function varyModal() {
+  const m = st.modal, it = st.c.items.find(i => i.id === m.vary);
+  if (!it) return nothing;
+  const base = baseOf(it, st.c.ingredients), extras = extrasOf(it, st.c.ingredients);
+  const flip = (list, id) => { const i = m[list].indexOf(id); if (i >= 0) m[list].splice(i, 1); else m[list].push(id); };
+  // un ingrediente non può essere tolto e aggiunto insieme
+  const minus = id => { flip('minus', id); m.plus = m.plus.filter(x => x !== id); draw(); };
+  const plus = id => { flip('plus', id); m.minus = m.minus.filter(x => x !== id); draw(); };
+  const line = cartLine(makeKey(it.id, m.minus, m.plus), m.n, st.c.items, st.c.ingredients);
+  const more = [...new Set(line.plus.flatMap(g => g.allergens || []))].filter(n => !(it.allergens || []).includes(n)).sort((a, b) => a - b);
+  const close = () => { st.modal = null; draw(); };
+  return html`<div class="modal" @click=${e => { if (e.target === e.currentTarget) close(); }}><div class="box vary" role="dialog" aria-label=${t('vary')}>
+    <div class="vh"><div><div class="vt">${tr(it.name)}</div><div class="small">${money2(it.price)}</div></div>
+      <button class="iconbtn" aria-label=${t('back')} @click=${close}>${ico('close')}</button></div>
+    <div class="vbody">
+      ${base.length ? html`<div class="label">${t('v_in')}</div><div class="small">${t('v_in_sub')}</div>
+        <div class="vchips">${base.map(g => { const off = m.minus.includes(g.id); return html`<button class="vchip ${off ? 'off' : ''}" aria-pressed=${!off} @click=${() => minus(g.id)}>${ico(off ? 'close' : 'check', 16)}<span>${tr(g.name)}</span></button>`; })}</div>` : nothing}
+      ${extras.length ? html`<div class="label ${base.length ? 'mt24' : ''}">${t('v_add')}</div>
+        <div class="vextra">${extras.map(g => { const on = m.plus.includes(g.id); return html`<button class=${on ? 'on' : ''} aria-pressed=${on} ?disabled=${!g.available || (!on && m.plus.length >= 15)} @click=${() => plus(g.id)}>
+          <span>${tr(g.name)}${g.allergens?.length ? html`<sup>${g.allergens.join(', ')}</sup>` : nothing}</span><small>${g.available ? '+ ' + money2(g.price) : t('sold_out')}</small></button>`; })}</div>` : nothing}
+      ${more.length ? html`<div class="valert">${t('v_all', { x: more.map(n => allergenName(n)).join(', ') })}</div>` : nothing}
+      <div class="small mt16">${t('v_trace')}</div>
+    </div>
+    <div class="vfoot">
+      ${m.max > 1 ? html`<div class="vq">${m.key ? html`<small>${t('v_how_many')}</small>` : nothing}<div class="stepper"><button class="m" aria-label="-" ?disabled=${m.n <= 1} @click=${() => { m.n--; draw(); }}>${ico('minus', 16)}</button><span>${m.n}</span>
+        <button class="p" aria-label="+" ?disabled=${m.n >= m.max} @click=${() => { m.n++; draw(); }}>${ico('plus', 16)}</button></div></div>` : nothing}
+      <button class="btn btn-green" @click=${saveVary}>${t(m.key ? 'v_save' : 'add')} · ${money2(m.n * line.price)}</button></div>
+  </div></div>`;
+}
+function stepper(key, q, plusOk = true) {
+  return html`<div class="stepper"><button type="button" class="m" aria-label="-" @click=${() => setQty(key, q - 1)}>${ico('minus', 16)}</button><span>${q}</span>
+    <button type="button" class="p" aria-label="+" ?disabled=${!plusOk} @click=${() => setQty(key, q + 1)}>${ico('plus', 16)}</button></div>`;
+}
 function waitBox() {
   const ta = st.ta;
   const open = ta ? ta.open : true;
@@ -295,20 +348,22 @@ function takeaway() {
   const groups = taItems();
   const open = st.ta?.open;
   const sel = st.chip.ta;
-  const n = Object.values(st.cart).reduce((a, b) => a + b, 0);
+  const n = sumQty(st.cart);
   return html`${topbar(t('takeaway'))}
     <div class="pagehead"><h1>${t('to_title')}</h1><div class="hand">${t('to_from')}</div></div>
     ${waitBox()}
     <div class="sticky-chips mt16"><div class="chips">${groups.map(({ s }) => html`<button class="chip ${sel === s.id ? 'on' : ''}" @click=${() => { st.chip.ta = s.id; draw(); document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' }); }}>${tr(s.name)}</button>`)}</div></div>
     <div class="p20">${groups.map(({ s, items }) => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>
-      ${items.map(i => { const q = st.cart[i.id] || 0; return html`<div class="item">
+      ${items.map(i => { const q = st.cart[i.id] || 0; const vars = cartLines().filter(l => l.it.id === i.id && l.key !== String(i.id));
+        return html`<div class="item ${vars.length ? 'hasv' : ''}">
         <div class="tx"><div style="font-weight:700;font-size:16px">${tr(i.name)}${i.frozen ? '*' : ''}${i.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
           ${tr(i.description) ? html`<div class="small" style="margin-top:3px">${tr(i.description)}</div>` : nothing}
           ${allergenDots(i)}
-          <div style="font-weight:700;font-size:15px;margin-top:6px">${money2(i.price)}</div></div>
-        ${q ? html`<div class="stepper"><button class="m" aria-label="-" @click=${() => setQty(i.id, q - 1)}>${ico('minus', 16)}</button><span>${q}</span>
-            <button class="p" aria-label="+" ?disabled=${!i.available} @click=${() => setQty(i.id, q + 1)}>${ico('plus', 16)}</button></div>`
+          <div style="font-weight:700;font-size:15px;margin-top:6px">${money2(i.price)}</div>
+          ${canVary(i, st.c.ingredients) ? html`<button class="varybtn" ?disabled=${!i.available || !open} @click=${() => openVary(i)}>${ico('edit', 14)} ${t('vary')}</button>` : nothing}</div>
+        ${q ? stepper(i.id, q, i.available)
           : html`<button class="addbtn" aria-label=${t('add')} ?disabled=${!i.available || !open} @click=${() => setQty(i.id, 1)}>${ico('plus', 18)}</button>`}
+        ${vars.map(l => html`<div class="vrow"><button class="tx" aria-label=${t('vary')} @click=${() => openVary(i, l.key)}>${varLines(l)}<b>${money2(l.price)}</b></button>${stepper(l.key, l.q, i.available)}</div>`)}
       </div>`; })}`)}
       ${legend()}
     </div>
@@ -329,7 +384,7 @@ function cartPage() {
     st.busy = true; draw();
     try {
       const r = await api.placeOrder({ name: f.name, pitch: f.pitch, phone: f.phone, notes: f.notes, consent: true, lang: getLang(),
-        items: lines.map(({ it, q }) => ({ id: it.id, qty: q })) });
+        items: lines.map(l => orderItem(l.key, l.q)) });
       saveForm();
       addMine({ kind: 'order', token: r.token, num: r.num, at: Date.now() });
       st.cart = {}; saveCart(); f.notes = '';
@@ -338,15 +393,15 @@ function cartPage() {
     } catch (err) {
       st.busy = false;
       const m = String(err.message);
-      if (m.startsWith('item_sold_out')) { const id = m.split(':')[1]; delete st.cart[id]; saveCart(); refreshContent(); }
-      if (m.startsWith('item_not_orderable')) refreshContent();
+      if (m.startsWith('item_sold_out')) { const id = Number(m.split(':')[1]); Object.keys(st.cart).forEach(k => { if (parseKey(k).id === id) delete st.cart[k]; }); saveCart(); refreshContent(); }
+      if (m.startsWith('item_not_orderable') || m.startsWith('extra_sold_out')) { await refreshContent(); cleanCart(); }
       if (m.startsWith('takeaway') || m.startsWith('pizza_only')) refreshTa();
       st.err = errorText(err); draw();
     }
   };
   const inp = k => e => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
   // stima per questo carrello: piatti e coda attuale di cucina e pizzeria
-  const key = lines.map(({ it, q }) => it.id + 'x' + q).join(',');
+  const key = lines.map(l => l.key + 'x' + l.q).join(',');
   if (open && st.est?.key !== key) {
     st.est = { key, n: null };
     api.estimate(lines.map(({ it, q }) => ({ id: it.id, qty: q }))).then(n => { if (st.est?.key === key) { st.est.n = n; draw(); } }).catch(() => {});
@@ -354,7 +409,9 @@ function cartPage() {
   return html`${topbar(t('your_order'), { back: '#/asporto' })}
     <div class="pagehead"><h1>${t('almost')}</h1><div class="hand">${t('check_send')}</div></div>
     <div class="p20 mt16"><div class="card cartlist">
-      ${lines.map(({ it, q }) => html`<div class="cline"><span class="q">${q}×</span><span class="n">${tr(it.name)}</span><span style="font-weight:600">${money2(q * it.price)}</span></div>`)}
+      ${lines.map(l => html`<div class="cline cedit"><span class="n">${tr(l.it.name)}${varLines(l)}
+        ${canVary(l.it, st.c.ingredients) ? html`<button type="button" class="varybtn" @click=${() => openVary(l.it, l.key)}>${ico('edit', 14)} ${t('vary')}</button>` : nothing}</span>
+        <span class="cr"><b>${money2(l.q * l.price)}</b>${stepper(l.key, l.q)}</span></div>`)}
       <div class="ctotal"><span>${t('total')}</span><span>${money2(cartTotal())}</span></div></div>
     ${open && st.est?.n ? html`<div class="waitbox mt16"><span class="c">${ico('clock', 22)}</span><div><b>${t('to_wait', { n: st.est.n })}</b></div></div>` : nothing}
     <form class="form mt24" @submit=${send} novalidate>
@@ -414,7 +471,7 @@ function orderPage(token) {
         <div class="col"><span class="cir">${i < idx || o.status === 'collected' ? ico('check', 18, '#000') : nothing}</span>${i < 3 ? html`<span class="ln"></span>` : nothing}</div>
         <div class="tx"><b>${t(k)}</b>${sub ? html`<div class="small mt8" style="margin-top:2px">${sub}</div>` : nothing}</div></div>`)}</div>`}
     <div class="p20 mt16"><div class="card cartlist">
-      ${o.items.map(l => html`<div class="cline"><span class="q">${l.qty}×</span><span class="n">${tr(l.name)}</span><span style="font-weight:600">${money2(l.qty * l.price)}</span></div>`)}
+      ${o.items.map(l => html`<div class="cline"><span class="q">${l.qty}×</span><span class="n">${tr(l.name)}${varLines(l)}</span><span style="font-weight:600">${money2(l.qty * l.price)}</span></div>`)}
       <div class="ctotal"><span>${t('total')}</span><span>${money2(o.total)}</span></div></div>
       <div class="small mt16">${t('pitch_short')} <b>${o.pitch}</b> · ${o.name}</div>
       ${['new', 'accepted', 'ready'].includes(o.status) ? html`<div class="small mt8">${t('keep_open')}</div>` : nothing}
@@ -631,7 +688,7 @@ function parse() {
 let lastTracked = '';
 function onRoute() {
   parse();
-  stopPoll(); st.err = ''; st.openDish = null;
+  stopPoll(); st.err = ''; st.openDish = null; if (st.modal?.vary) st.modal = null;
   const [r, a] = st.route;
   if (r === 'ordine') { st.order = null; loadOrder(a, true); }
   if (r === 'prenotazione') { st.booking = null; loadBooking(a, true); }
@@ -664,12 +721,18 @@ function view() {
 }
 function draw() {
   render(html`${view()}${st.c && !['prenotazione'].includes(st.route[0]) ? tabbar() : nothing}
-    ${st.modal === 'lang' ? langModal() : st.modal?.yes ? confirmModal() : nothing}
+    ${st.modal === 'lang' ? langModal() : st.modal?.yes ? confirmModal() : st.modal?.vary ? varyModal() : nothing}
     ${st.toast ? html`<div class="toast">${st.toast}</div>` : nothing}`, $app);
 }
 
 async function refreshContent() {
   try { st.c = await loadContent(); draw(); } catch (e) { if (!st.c) { render(html`<div class="skeleton">${errorText(e)}<div class="mt24"><button class="btn btn-line" @click=${() => location.reload()}>↻</button></div></div>`, $app); } }
+}
+// menu cambiato mentre l'ospite sceglieva: tiene solo piatti e ingredienti ancora validi
+function cleanCart() {
+  const out = {};
+  for (const [k, q] of Object.entries(st.cart)) { const c = cleanKey(k, st.c.items, st.c.ingredients); if (c) out[c] = Math.min(20, (out[c] || 0) + q); }
+  st.cart = out; saveCart();
 }
 async function refreshTa() { try { st.ta = await api.takeawayState(); draw(); } catch (e) {} }
 

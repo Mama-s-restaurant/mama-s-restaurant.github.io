@@ -14,7 +14,7 @@ const LN = { it: 'Italiano', de: 'Tedesco', nl: 'Olandese', en: 'Inglese', fr: '
 const DAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 const st = {
   me: undefined, tab: location.hash.replace('#', '') || 'menu',
-  venues: [], sections: [], items: [], specials: [], events: [], settings: null, profiles: [],
+  venues: [], sections: [], items: [], ingredients: [], specials: [], events: [], settings: null, profiles: [],
   venue: 'rest', kind: 'menu', edit: null, toast: '', loginErr: '', busy: false, stats: null,
   range: { from: addDays(romeParts().date, -6), to: romeParts().date },
 };
@@ -75,15 +75,16 @@ async function finishI18n(row, keys) {
 
 // ---------------------------------------------------------------- dati
 async function loadAll() {
-  const [venues, sections, items, specials, events, settings] = await Promise.all([
+  const [venues, sections, items, specials, events, settings, ingredients] = await Promise.all([
     q(sb.from('venues').select('*').order('sort')),
     q(sb.from('menu_sections').select('*').order('sort')),
     q(sb.from('menu_items').select('*').order('sort')),
     q(sb.from('specials').select('*').order('sort')),
     q(sb.from('events').select('*').order('day', { ascending: false })),
     q(sb.from('settings').select('*').eq('id', 1).single()),
+    q(sb.from('ingredients').select('*').order('sort').order('id')),
   ]);
-  Object.assign(st, { venues, sections, items, specials, events, settings });
+  Object.assign(st, { venues, sections, items, specials, events, settings, ingredients });
 }
 async function loadProfiles() { st.profiles = await q(sb.from('profiles').select('*').order('created_at')); }
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -172,7 +173,7 @@ function itemForm(row) {
     <form class="mform" @submit=${e => { e.preventDefault(); save('menu_items', row, ['name', 'description']); }}>
       ${i18n(row, 'name', kind === 'wine' ? 'Nome del vino' : 'Nome')}
       ${i18n(row, 'description', kind === 'wine' ? 'Zona · vitigno' : 'Descrizione', { multiline: kind !== 'wine' })}
-      <label class="field"><span class="label">Sezione</span><select @change=${e => { row.section_id = Number(e.target.value); }}>
+      <label class="field"><span class="label">Sezione</span><select @change=${e => { row.section_id = Number(e.target.value); draw(); }}>
         ${st.sections.filter(s => s.venue === st.sections.find(x => x.id === row.section_id)?.venue && s.kind === kind).map(s => html`<option value=${s.id} ?selected=${s.id === row.section_id}>${s.name.it}</option>`)}</select></label>
       ${kind !== 'aisle' ? html`<div class="two"><label class="field"><span class="label">${kind === 'wine' ? 'Prezzo bottiglia €' : 'Prezzo €'}</span><input inputmode="decimal" .value=${row.price ?? ''} @input=${num('price')}></label>
         ${kind === 'wine' ? html`<label class="field"><span class="label">Calice € (vuoto se non al calice)</span><input inputmode="decimal" .value=${row.price_glass ?? ''} @input=${num('price_glass')}></label>`
@@ -181,12 +182,13 @@ function itemForm(row) {
       <div class="allgrid">${ALLERGENS.slice(1).map((a, i) => html`<label class="ck"><input type="checkbox" .checked=${row.allergens.includes(i + 1)} @change=${e => { row.allergens = e.target.checked ? [...row.allergens, i + 1].sort((x, y) => x - y) : row.allergens.filter(x => x !== i + 1); }}><span class="al">${i + 1}</span>${a[0]}</label>`)}</div>
       <div class="flagsform">
         ${kind === 'menu' || kind === 'bar' ? html`<label class="ck"><input type="checkbox" .checked=${row.frozen} @change=${chk('frozen')}>Surgelato / abbattuto (*)</label>` : nothing}
-        ${kind === 'menu' ? html`<label class="ck"><input type="checkbox" .checked=${row.takeaway} @change=${chk('takeaway')}>Ordinabile da asporto</label>` : nothing}
+        ${kind === 'menu' ? html`<label class="ck"><input type="checkbox" .checked=${row.takeaway} @change=${e => { row.takeaway = e.target.checked; draw(); }}>Ordinabile da asporto</label>` : nothing}
         <label class="ck"><input type="checkbox" .checked=${row.available} @change=${chk('available')}>Disponibile (togli = esaurito)</label>
         <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${chk('visible')}>Visibile nel portale</label></div>` : html`
       <div class="photo" style=${row.photo ? `background-image:url(${row.photo})` : ''}></div>
       <div>${photoInput(u => { row.photo = u; }, 'aisles')} ${row.photo ? html`<button type="button" class="sbtn" @click=${() => { row.photo = null; draw(); }}>Togli foto</button>` : nothing}</div>
       <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${chk('visible')}>Visibile nel portale</label>`}
+      ${kind === 'menu' && row.takeaway && isTakeawaySection(row.section_id) ? dishIngredients(row) : nothing}
       ${formButtons(row, () => del('menu_items', row.id, 'questa voce'))}
     </form>`;
 }
@@ -206,6 +208,96 @@ function formButtons(row, onDel) {
   return html`<div class="actions"><button type="button" class="btn btn-line" @click=${() => { st.edit = null; draw(); }}>Annulla</button>
     ${row.id && onDel ? html`<button type="button" class="btn btn-line" style="max-width:120px" @click=${onDel}>${ico('trash')}</button>` : nothing}
     <button class="btn btn-k" ?disabled=${st.busy}>${st.busy ? 'Salvo e traduco…' : 'Salva'}</button></div>`;
+}
+
+// ---------------------------------------------------------------- VARIANTI (asporto del Restaurant)
+const takeawaySections = () => st.sections.filter(s => s.venue === (st.settings?.takeaway_venue || 'rest') && s.kind === 'menu');
+const isTakeawaySection = id => takeawaySections().some(s => s.id === id);
+const ingName = id => st.ingredients.find(g => g.id === id)?.name.it;
+const norm1 = s => s.trim().toLowerCase();
+// crea gli ingredienti che mancano: 1 €, aggiungibili nella sezione indicata; ritorna gli id nell'ordine scritto
+async function ensureIngredients(text, sectionId) {
+  const names = [...new Set(text.split(/[,;\n]/).map(x => x.trim()).filter(Boolean))];
+  const ids = [];
+  for (const n of names) {
+    let g = st.ingredients.find(x => norm1(x.name.it) === norm1(n));
+    if (!g) {
+      const name = await autoTranslate({ it: n[0].toUpperCase() + n.slice(1) });
+      g = await q(sb.from('ingredients').insert({ name, price: 1, add_to: [sectionId], sort: (st.ingredients.at(-1)?.sort ?? -1) + 1 }).select().single());
+      st.ingredients.push(g);
+    }
+    if (!ids.includes(g.id)) ids.push(g.id);
+  }
+  return ids;
+}
+// nel modulo del piatto: cosa può togliere il cliente
+function dishIngredients(row) {
+  const list = row.ingredients = row.ingredients || [];
+  const free = st.ingredients.filter(g => !list.includes(g.id));
+  const add = async e => {
+    const inp = e.target.closest('.ingadd').querySelector('input'); if (!inp.value.trim()) return;
+    st.busy = true; draw();
+    try { const ids = await ensureIngredients(inp.value, row.section_id); row.ingredients = [...list, ...ids.filter(x => !list.includes(x))]; inp.value = ''; } catch (err) { toast('Errore: ' + (err.message || err)); }
+    st.busy = false; draw();
+  };
+  const n = st.ingredients.filter(g => g.add_to.includes(row.section_id)).length;
+  return html`<div class="label mt8">Varianti asporto: ingredienti del piatto</div>
+    <div class="small">Il cliente può togliere questi ingredienti senza cambiare il prezzo. ${n ? `Può anche aggiungerne ${n} a pagamento` : 'In questa sezione non può aggiungere nulla'}: si decide in "Varianti asporto".</div>
+    <div class="ings">${list.map(id => html`<span class="ing">${ingName(id)}<button type="button" title="Togli" @click=${() => { row.ingredients = list.filter(x => x !== id); draw(); }}>${ico('close', 14)}</button></span>`)}
+      ${list.length ? nothing : html`<span class="small">Nessun ingrediente: il cliente non può togliere nulla.</span>`}</div>
+    <div class="ingadd"><label class="field"><span class="label">Aggiungi ingredienti, separati da virgola</span><input list="inglist" placeholder="es. Pomodoro, mozzarella, funghi" @keydown=${e => { if (e.key === 'Enter') { e.preventDefault(); add(e); } }}></label>
+      <button type="button" class="sbtn k" ?disabled=${st.busy} @click=${add}>${ico('plus', 14)} Aggiungi</button></div>
+    <datalist id="inglist">${free.map(g => html`<option value=${g.name.it}></option>`)}</datalist>`;
+}
+async function setPrice(g, price) {
+  if (!Number.isFinite(price) || price < 0 || price > 50) { toast('Prezzo non valido'); return; }
+  try { await q(sb.from('ingredients').update({ price }).eq('id', g.id)); g.price = price; toast(`${g.name.it}: ${money2(price)} ✓`); } catch (e) { toast('Errore: ' + e.message); }
+}
+function variantsTab() {
+  const secs = takeawaySections();
+  const f = norm1(st.ingFilter || '');
+  const list = st.ingredients.filter(g => !f || norm1(g.name.it).includes(f));
+  const dishes = st.items.filter(i => i.takeaway && isTakeawaySection(i.section_id));
+  const none = dishes.filter(i => !i.ingredients?.length);
+  const secName = id => secs.find(s => s.id === id)?.name.it;
+  const openDish = i => { st.edit = { t: 'item', row: clone(i) }; draw(); };
+  return html`<h1 class="ah">Varianti asporto</h1>
+    <div class="small">Nell'asporto del ${V(st.settings?.takeaway_venue)?.name} il cliente può togliere gli ingredienti di un piatto (gratis) e aggiungerne altri al prezzo che scegli qui. Tocca un ingrediente per cambiare nome, allergeni e sezioni in cui si può aggiungere.</div>
+    <div class="asec"><div class="asec-h"><b>Ingredienti e prezzi</b><span style="flex:1"></span>
+        <input class="ingsearch" type="search" placeholder="Cerca" .value=${st.ingFilter || ''} @input=${e => { st.ingFilter = e.target.value; draw(); }}></div>
+      ${list.map(g => html`<div class="arow ingrow">
+        <div class="tx" @click=${() => { st.edit = { t: 'ingredient', row: clone(g) }; draw(); }}><b>${g.name.it}</b>${g.allergens.length ? html`<span class="small"> (${g.allergens.join(', ')})</span>` : nothing}
+          <div class="small">${g.add_to.map(secName).filter(Boolean).length ? 'Si aggiunge a: ' + g.add_to.map(secName).filter(Boolean).join(', ') : 'Si può solo togliere'}${g.available ? '' : ' · finito'}</div></div>
+        ${g.add_to.length ? html`<div class="pq">${[1, 2].map(p => html`<button type="button" class=${Number(g.price) === p ? 'on' : ''} @click=${() => setPrice(g, p)}>${p} €</button>`)}
+          <input inputmode="decimal" aria-label="Altro prezzo" placeholder="altro" .value=${[1, 2].includes(Number(g.price)) ? '' : String(g.price).replace('.', ',')} @change=${e => { if (e.target.value.trim()) setPrice(g, Number(e.target.value.replace(',', '.'))); }}></div>` : nothing}
+      </div>`)}
+      <button class="sbtn mt8" @click=${() => { const pz = secs.filter(s => s.station === 'pizza').map(s => s.id); st.edit = { t: 'ingredient', row: { name: {}, price: 1, allergens: [], add_to: pz, available: true, sort: (st.ingredients.at(-1)?.sort ?? -1) + 1 } }; draw(); }}>${ico('plus', 16)} Nuovo ingrediente</button></div>
+    <div class="asec"><div class="asec-h"><b>Piatti da asporto</b>${none.length ? html`<span class="tag noshow">${none.length} senza ingredienti</span>` : nothing}</div>
+      ${secs.map(s => { const ds = dishes.filter(i => i.section_id === s.id); return ds.length ? html`<div class="label mt8">${s.name.it}</div>
+        ${ds.map(i => html`<div class="arow" @click=${() => openDish(i)}><div class="tx"><b>${i.name.it}</b><div class="small">${(i.ingredients || []).map(ingName).filter(Boolean).join(', ') || 'Nessun ingrediente da togliere: tocca per aggiungerli'}</div></div>${ico('edit', 16)}</div>`)}` : nothing; })}</div>`;
+}
+function ingredientForm(row) {
+  const flip = id => { row.add_to = row.add_to.includes(id) ? row.add_to.filter(x => x !== id) : [...row.add_to, id]; draw(); };
+  const used = st.items.filter(i => i.ingredients?.includes(row.id)).map(i => i.name.it);
+  const submit = e => {
+    e.preventDefault();
+    row.price = Number(String(row.price).replace(',', '.'));
+    if (!row.name.it?.trim()) { toast('Scrivi il nome'); return; }
+    if (!Number.isFinite(row.price) || row.price < 0 || row.price > 50) { toast('Prezzo non valido'); return; }
+    if (st.ingredients.some(g => g.id !== row.id && norm1(g.name.it) === norm1(row.name.it))) { toast('Questo ingrediente esiste già'); return; }
+    save('ingredients', row, ['name']);
+  };
+  return html`<h2>${row.id ? 'Modifica' : 'Nuovo'} ingrediente</h2><form class="mform" @submit=${submit}>
+    ${i18n(row, 'name', 'Nome')}
+    <label class="field" style="max-width:220px"><span class="label">Prezzo come aggiunta €</span><input inputmode="decimal" .value=${String(row.price).replace('.', ',')} @input=${e => { row.price = e.target.value; }}></label>
+    <div class="label mt8">Si può aggiungere ai piatti di</div>
+    <div class="flagsform">${takeawaySections().map(s => html`<label class="ck"><input type="checkbox" .checked=${row.add_to.includes(s.id)} @change=${() => flip(s.id)}>${s.name.it}</label>`)}</div>
+    <div class="label mt8">Allergeni dell'ingrediente</div>
+    <div class="small">Quando il cliente lo aggiunge, vede gli allergeni che il piatto non aveva.</div>
+    <div class="allgrid">${ALLERGENS.slice(1).map((a, i) => html`<label class="ck"><input type="checkbox" .checked=${row.allergens.includes(i + 1)} @change=${e => { row.allergens = e.target.checked ? [...row.allergens, i + 1].sort((x, y) => x - y) : row.allergens.filter(x => x !== i + 1); }}><span class="al">${i + 1}</span>${a[0]}</label>`)}</div>
+    <label class="ck"><input type="checkbox" .checked=${row.available} @change=${e => { row.available = e.target.checked; }}>Disponibile (togli = finito, non si può aggiungere)</label>
+    ${used.length ? html`<div class="small">È già in: ${used.join(', ')}</div>` : nothing}
+    ${formButtons(row, () => del('ingredients', row.id, `${row.name.it}? Sparisce anche dai piatti`))}</form>`;
 }
 
 // ---------------------------------------------------------------- SPECIALS
@@ -494,10 +586,10 @@ function statsTab() {
 const turni = turniAdmin({ store: turniStore, draw: () => draw(), toast, staffUrl: new URL('staff.html#turni', location.href).href });
 
 // ---------------------------------------------------------------- shell
-const TABS = [['menu', 'Menu e vini', 'menu'], ['specials', 'Specials', 'star'], ['eventi', 'Eventi', 'cal'], ['locali', 'Locali e orari', 'store'], ['prenotazioni', 'Prenotazioni', 'clock'], ['turni', 'Turni', 'user'], ['impostazioni', 'Asporto e privacy', 'gear'], ['utenti', 'Utenti', 'user'], ['statistiche', 'Statistiche', 'chart']];
+const TABS = [['menu', 'Menu e vini', 'menu'], ['varianti', 'Varianti asporto', 'edit'], ['specials', 'Specials', 'star'], ['eventi', 'Eventi', 'cal'], ['locali', 'Locali e orari', 'store'], ['prenotazioni', 'Prenotazioni', 'clock'], ['turni', 'Turni', 'user'], ['impostazioni', 'Asporto e privacy', 'gear'], ['utenti', 'Utenti', 'user'], ['statistiche', 'Statistiche', 'chart']];
 function editor() {
   const e = st.edit; if (!e || ['venue', 'booking', 'settings'].includes(e.t)) return nothing;
-  const body = e.t === 'item' ? itemForm(e.row) : e.t === 'section' ? sectionForm(e.row) : e.t === 'special' ? specialForm(e.row) : e.t === 'event' ? eventForm(e.row) : nothing;
+  const body = e.t === 'item' ? itemForm(e.row) : e.t === 'section' ? sectionForm(e.row) : e.t === 'special' ? specialForm(e.row) : e.t === 'event' ? eventForm(e.row) : e.t === 'ingredient' ? ingredientForm(e.row) : nothing;
   return html`<div class="modal top" @click=${ev => { if (ev.target === ev.currentTarget) { st.edit = null; draw(); } }}><div class="box wide aform">${body}</div></div>`;
 }
 function draw() {
@@ -506,7 +598,7 @@ function draw() {
     render(html`${loginView(st, draw, start, 'Pagina admin')}${st.me && st.me.role !== 'admin' ? html`<div class="center small">Questo utente non è admin. <a href="staff.html">Vai al tablet</a> · <a href="#" @click=${logout}>Esci</a></div>` : nothing}`, $app);
     return;
   }
-  const body = { menu: menuTab, specials: specialsTab, eventi: eventsTab, locali: venuesTab, prenotazioni: bookingTab, turni: turni.view, impostazioni: settingsTab, utenti: usersTab, statistiche: statsTab }[st.tab] || menuTab;
+  const body = { menu: menuTab, varianti: variantsTab, specials: specialsTab, eventi: eventsTab, locali: venuesTab, prenotazioni: bookingTab, turni: turni.view, impostazioni: settingsTab, utenti: usersTab, statistiche: statsTab }[st.tab] || menuTab;
   render(html`<div class="adm">
     <aside><img src="img/logo_mamas_iv.png" alt="MAMA'S"><div class="label" style="color:var(--soft);margin:6px 0 18px">Admin</div>
       ${TABS.map(([k, l, i]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${ico(i, 18)} ${l}</a>`)}

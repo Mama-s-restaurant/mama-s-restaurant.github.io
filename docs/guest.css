@@ -304,3 +304,40 @@ img{display:block;max-width:100%}
 .hrs .g .today .d,.hrs .g .today .t{color:var(--ink);font-weight:700}
 .hrs .g .today .d::before{content:"";display:inline-block;width:7px;height:7px;border-radius:9px;background:var(--rest);margin-right:5px;vertical-align:1px;background:var(--vc)}
 .hrs .g .off .t{color:var(--mute)}
+
+/* varianti ingredienti (asporto) */
+.varybtn{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin-top:4px;font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.varybtn[disabled]{opacity:.35}
+.vars{display:block;font-size:13px;font-weight:500;line-height:1.5;margin-top:2px}
+.vars>span{display:block}
+.vars .vm{color:#A63F22}
+.vars .vp{color:#3F5F12}
+.vars .vp i{font-style:normal;color:var(--mute);margin-left:6px}
+.item.hasv{flex-wrap:wrap}
+.item.hasv>.tx{flex:1 1 60%}
+.vrow{flex:1 1 100%;display:flex;align-items:center;gap:12px;background:var(--iv2);border:1.5px solid var(--line);border-radius:16px;padding:8px 8px 8px 14px}
+.vrow .tx{flex:1;text-align:left}
+.vrow .tx b{font-size:14px}
+.cline.cedit{align-items:flex-start}
+.cline .cr{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.modal .box.vary{padding:0;max-height:92vh;max-height:92dvh;display:flex;flex-direction:column;overflow:hidden}
+.vary .vh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 20px 12px}
+.vary .vt{font-weight:700;font-size:22px;line-height:1.2}
+.vary .vbody{overflow:auto;padding:4px 20px 20px;-webkit-overflow-scrolling:touch}
+.vchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.vchip{min-height:44px;padding:0 14px;border-radius:999px;background:#000;color:var(--iv);border:1.5px solid #000;font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.vchip.off{background:transparent;color:#A63F22;border:1.5px dashed #A63F22}
+.vchip.off span{text-decoration:line-through}
+.vextra{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.vextra button{min-height:58px;padding:8px 12px;border-radius:16px;border:1.5px solid var(--dash);background:var(--iv2);text-align:left;font-weight:600;font-size:14.5px;line-height:1.25;display:flex;flex-direction:column;justify-content:space-between;gap:2px}
+.vextra button small{font-size:12.5px;color:var(--mute);font-weight:600}
+.vextra button sup{font-size:10px;font-weight:600;margin-left:4px;opacity:.7}
+.vextra button.on{background:var(--rest);border-color:#000;color:#000}
+.vextra button.on small{color:#000}
+.vextra button[disabled]{opacity:.4}
+.valert{margin-top:14px;border:1.5px solid var(--alert);border-radius:14px;padding:10px 14px;font-size:14px;font-weight:600}
+.vary .vfoot{display:flex;align-items:center;gap:14px;padding:12px 20px calc(14px + var(--safe-b));border-top:1.5px solid var(--line)}
+.vary .vfoot .btn{flex:1;padding:0 14px}
+.vq{display:flex;flex-direction:column;gap:4px;align-items:center}
+.vq small{font-size:11px;color:var(--mute);max-width:110px;text-align:center;line-height:1.15}
+.stepper button[disabled]{opacity:.35}
