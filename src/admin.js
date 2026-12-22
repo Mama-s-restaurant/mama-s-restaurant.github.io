@@ -140,15 +140,17 @@ function photoInput(onUrl, folder, label = 'Carica foto') {
 function venueTabs(filter = () => true) {
   return html`<div class="chips" style="padding:0;margin:0 0 14px">${st.venues.filter(filter).map(v => html`<button class="chip ${st.venue === v.id ? 'on' : ''}" @click=${() => { st.venue = v.id; st.edit = null; draw(); }}><span class="dot" style="background:${v.color};margin-right:6px"></span>${v.name}</button>`)}</div>`;
 }
+// il menu è unico: le sezioni del bar (kind 'bar') stanno insieme ai piatti ma non sono ordinabili da asporto
+const sameMenu = (a, b) => a === b || (['menu', 'bar'].includes(a) && ['menu', 'bar'].includes(b));
 function menuTab() {
-  const kinds = [['menu', 'Menu'], ['bar', 'Menu bar'], ['wine', 'Carta dei vini'], ['aisle', 'Corsie Market']];
-  const secs = st.sections.filter(s => s.venue === st.venue && s.kind === st.kind);
+  const kinds = [['menu', 'Menu'], ['wine', 'Carta dei vini'], ['aisle', 'Corsie Market']];
+  const secs = st.sections.filter(s => s.venue === st.venue && sameMenu(s.kind, st.kind));
   return html`<h1 class="ah">Menu e carte</h1>
     ${venueTabs()}
     <div class="seg" style="max-width:520px">${kinds.map(([k, l]) => html`<button class=${st.kind === k ? 'on' : ''} @click=${() => { st.kind = k; st.edit = null; draw(); }}>${l}</button>`)}</div>
     <div class="small mt8">Scrivi in italiano: le traduzioni si fanno da sole quando salvi. Puoi correggerle in "Traduzioni". Il numero tra parentesi sono gli allergeni.</div>
     ${secs.map((s, si) => html`<div class="asec">
-      <div class="asec-h"><b>${s.name.it}</b>${s.visible ? nothing : html`<span class="tag noshow">nascosta</span>`}
+      <div class="asec-h"><b>${s.name.it}</b>${s.kind === 'bar' ? html`<span class="tag noshow">bar</span>` : nothing}${s.visible ? nothing : html`<span class="tag noshow">nascosta</span>`}
         <span style="flex:1"></span>
         <button class="iconbtn sm" title="Su" @click=${() => move('menu_sections', secs, si, -1)}>${ico('up', 16)}</button>
         <button class="iconbtn sm" title="Giù" @click=${() => move('menu_sections', secs, si, 1)}>${ico('down', 16)}</button>
@@ -161,7 +163,7 @@ function menuTab() {
         <div class="pr">${it.price_text || (it.price != null ? money2(it.price) : '')}${it.price_glass ? html`<div class="small">calice ${money2(it.price_glass)}</div>` : nothing}</div>
         <div class="ud"><button class="iconbtn sm" @click=${() => move('menu_items', arr, ii, -1)}>${ico('up', 14)}</button><button class="iconbtn sm" @click=${() => move('menu_items', arr, ii, 1)}>${ico('down', 14)}</button></div>
       </div>`)}
-      <button class="sbtn mt8" @click=${() => { st.edit = { t: 'item', row: { section_id: s.id, name: {}, description: {}, price: null, price_glass: null, allergens: [], frozen: false, vegetarian: false, takeaway: st.venue === st.settings?.takeaway_venue && st.kind === 'menu', available: true, visible: true, sort: (st.items.filter(i => i.section_id === s.id).pop()?.sort ?? -1) + 1 } }; draw(); }}>${ico('plus', 16)} Aggiungi ${st.kind === 'wine' ? 'vino' : st.kind === 'aisle' ? 'corsia' : 'piatto'}</button>
+      <button class="sbtn mt8" @click=${() => { st.edit = { t: 'item', row: { section_id: s.id, name: {}, description: {}, price: null, price_glass: null, allergens: [], frozen: false, vegetarian: false, takeaway: st.venue === st.settings?.takeaway_venue && s.kind === 'menu', available: true, visible: true, sort: (st.items.filter(i => i.section_id === s.id).pop()?.sort ?? -1) + 1 } }; draw(); }}>${ico('plus', 16)} Aggiungi ${st.kind === 'wine' ? 'vino' : st.kind === 'aisle' ? 'corsia' : 'piatto'}</button>
     </div>`)}
     <button class="btn btn-line mt16" style="max-width:320px" @click=${() => { st.edit = { t: 'section', row: { venue: st.venue, kind: st.kind, name: {}, note: {}, visible: true, sort: (secs.pop()?.sort ?? 0) + 1 } }; draw(); }}>${ico('plus')} Nuova sezione</button>`;
 }
@@ -174,7 +176,7 @@ function itemForm(row) {
       ${i18n(row, 'name', kind === 'wine' ? 'Nome del vino' : 'Nome')}
       ${i18n(row, 'description', kind === 'wine' ? 'Zona · vitigno' : 'Descrizione', { multiline: kind !== 'wine' })}
       <label class="field"><span class="label">Sezione</span><select @change=${e => { row.section_id = Number(e.target.value); draw(); }}>
-        ${st.sections.filter(s => s.venue === st.sections.find(x => x.id === row.section_id)?.venue && s.kind === kind).map(s => html`<option value=${s.id} ?selected=${s.id === row.section_id}>${s.name.it}</option>`)}</select></label>
+        ${st.sections.filter(s => s.venue === st.sections.find(x => x.id === row.section_id)?.venue && sameMenu(s.kind, kind)).map(s => html`<option value=${s.id} ?selected=${s.id === row.section_id}>${s.name.it}</option>`)}</select></label>
       ${kind !== 'aisle' ? html`<div class="two"><label class="field"><span class="label">${kind === 'wine' ? 'Prezzo bottiglia €' : 'Prezzo €'}</span><input inputmode="decimal" .value=${row.price ?? ''} @input=${num('price')}></label>
         ${kind === 'wine' ? html`<label class="field"><span class="label">Calice € (vuoto se non al calice)</span><input inputmode="decimal" .value=${row.price_glass ?? ''} @input=${num('price_glass')}></label>`
           : kind === 'bar' ? html`<label class="field"><span class="label">Prezzo scritto (facoltativo, es. € 5,00 / € 8,00)</span><input .value=${row.price_text ?? ''} @input=${e => { row.price_text = e.target.value.trim() || null; }}></label>` : html`<span></span>`}</div>
@@ -198,6 +200,7 @@ function sectionForm(row) {
       ${i18n(row, 'name', 'Nome sezione')}
       ${i18n(row, 'note', 'Nota sotto la sezione (facoltativa)')}
       <label class="ck"><input type="checkbox" .checked=${row.visible} @change=${e => { row.visible = e.target.checked; }}>Visibile</label>
+      ${['menu', 'bar'].includes(row.kind) && row.venue === st.settings?.takeaway_venue ? html`<label class="ck"><input type="checkbox" .checked=${row.kind === 'bar'} @change=${e => { row.kind = e.target.checked ? 'bar' : 'menu'; draw(); }}>Sezione del bar (non ordinabile da asporto)</label>` : nothing}
       ${row.kind === 'menu' && row.venue === st.settings?.takeaway_venue ? html`<label class="ck"><input type="checkbox" .checked=${!!row.afternoon_takeaway} @change=${e => { row.afternoon_takeaway = e.target.checked; }}>Ordinabile da asporto anche nel pomeriggio della Pizzeria (es. Pizze)</label>` : nothing}
       ${row.kind === 'menu' && row.venue === st.settings?.takeaway_venue ? html`<label class="field" style="max-width:420px"><span class="label">Gli ordini di questa sezione vanno al tablet</span><select @change=${e => { row.station = e.target.value; }}>
         <option value="kitchen" ?selected=${(row.station || 'kitchen') === 'kitchen'}>Cucina</option><option value="pizza" ?selected=${row.station === 'pizza'}>Pizzeria</option></select></label>` : nothing}
