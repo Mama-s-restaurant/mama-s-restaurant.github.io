@@ -23,6 +23,7 @@ const P = {
   plus: '<path d="M10 4v12M4 10h12"/>',
   minus: '<path d="M4 10h12"/>',
   check: '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>',
+  volume: '<path d="M3 8v4h3l4 3.5v-11L6 8z"/><path d="M13 7.5a3.5 3.5 0 0 1 0 5M15.3 5a7 7 0 0 1 0 10"/>',
   bell: '<path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 2h-13z"/><path d="M8.5 18a1.8 1.8 0 0 0 3 0"/>',
   phone: '<path d="M5 3h3l1.5 4-2 1.2a9 9 0 0 0 4.3 4.3L13 10.5l4 1.5v3a2 2 0 0 1-2 2A13 13 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
   edit: '<path d="M4 16l1-4 8-8 3 3-8 8z"/><path d="M11.5 5.5l3 3"/>',
@@ -140,6 +141,25 @@ export function beep(ctx, times = 3) {
       g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.6, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.45);
       o.connect(g).connect(ctx.destination); o.start(s); o.stop(s + 0.5);
     }
+  }
+}
+// allarme forte per il lavoro in cucina e al bar: onde quadre tra 1 e 3 kHz, dove
+// orecchio e altoparlanti dei tablet rendono di più, con compressore. vol da 0 a 1.
+export function alarm(ctx, times = 3, vol = 1) {
+  if (!ctx) return;
+  const out = ctx.createDynamicsCompressor(); out.threshold.value = -18; out.ratio.value = 12; out.attack.value = 0.002; out.release.value = 0.08;
+  const master = ctx.createGain(); master.gain.value = vol; out.connect(master).connect(ctx.destination);
+  const now = ctx.currentTime + 0.02;
+  for (let i = 0; i < times; i++) {
+    [[1047, 0], [1568, 0.16], [2093, 0.32]].forEach(([f, d]) => {
+      const s = now + i * 0.75 + d;
+      for (const [type, k, v] of [['square', 1, 0.7], ['sine', 1.5, 0.5]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = type; o.frequency.value = f * k;
+        g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(v, s + 0.008); g.gain.setValueAtTime(v, s + 0.13); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.2);
+        o.connect(g).connect(out); o.start(s); o.stop(s + 0.22);
+      }
+    });
   }
 }
 export function debounce(fn, ms) { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; }

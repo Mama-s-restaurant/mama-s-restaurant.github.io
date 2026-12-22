@@ -25,11 +25,11 @@ const pz = await g.locator('.item', { hasText: /Margherita/ }).count();
 await g.locator('.item', { hasText: /Margherita/ }).first().locator('.addbtn').click(); await wait(200);
 await g.locator('.item', { hasText: /Margherita/ }).first().locator('.stepper .p').click().catch(() => {}); await wait(200);
 await g.locator('.cartbar a').click(); await wait(600);
-await g.fill('input[autocomplete=name]', 'Lukas Weber'); await g.locator('.two input').first().fill('b207');
+await g.fill('input[autocomplete=name]', 'Lukas Weber'); await g.fill('input[name=pitch]', 'b207'); await g.fill('input[name=phone]', '0151 23456789');
 await g.fill('textarea', 'Ohne Zwiebeln bitte');
 await g.locator('.check input').click(); await g.locator('button[type=submit]').click(); await wait(1500);
 await g.screenshot({ path: OUT + '/ospite-in-coda.png', fullPage: true });
-log('guest', await g.locator('.pagehead .hand').textContent(), '|', await g.locator('.stp.now .small').first().textContent().catch(() => ''));
+log('guest', await g.locator('.ohero .hand').textContent(), '|', await g.locator('.stp.now .small').first().textContent().catch(() => ''));
 
 // tablet: login
 const s = await page(1280, 800, null, 2);
@@ -55,7 +55,7 @@ await s.goto(B + 'staff.html#cucina'); await wait(1200); await s.locator('.overl
 await s.locator('.ticket .big.ready').first().click(); await wait(800);
 await wait(7500);
 await g.screenshot({ path: OUT + '/ospite-pronto.png', fullPage: true });
-log('guest now', await g.locator('.pagehead .hand').textContent());
+log('guest now', await g.locator('.ohero .hand').textContent());
 // bar: pronto da consegnare
 await s.goto(B + 'staff.html#bar'); await wait(1200); await s.locator('.overlay').click().catch(() => {}); await wait(400);
 await s.screenshot({ path: OUT + '/bar-pronto.png' });

@@ -2,9 +2,10 @@ import { html, render, nothing } from 'lit-html';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
 import { t, tr, setLang, getLang, detectLang, LANGS, allergenName, errorText, fmtDate } from './lib/i18n.js';
-import { ico, romeParts, serviceActive, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, inSeason } from './lib/util.js';
+import { ico, romeParts, serviceActive, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, alarm, inSeason } from './lib/util.js';
 import { makeKey, parseKey, baseOf, extrasOf, canVary, cartLine, orderItem, cleanKey, sumQty } from './lib/variants.js';
-import { loadContent, cachedContent, api, mine, addMine, dropOldMine } from './lib/api.js';
+import { loadContent, cachedContent, api, mine, addMine, patchMine, dropOldMine } from './lib/api.js';
+import { PREFIXES, guessPrefix, toIntl } from './lib/phone.js';
 
 // ------------------------------------------------------------------ stato
 const st = {
@@ -22,13 +23,15 @@ const st = {
   order: null, booking: null, // pagine di stato
   bk: { venue: null, day: null, service: null, time: null, people: 2, slots: null },
   chip: {},
+  live: {},                   // ordini in corso di questo telefono: token -> stato
+  alert: null, notice: null,  // avviso a tutto schermo / striscia in alto
 };
 let audio = null;
 try { st.form = JSON.parse(localStorage.getItem('mamas_guest')) || {}; } catch (e) {}
 
 function loadCart() { try { return JSON.parse(sessionStorage.getItem('mamas_cart')) || {}; } catch (e) { return {}; } }
 function saveCart() { try { sessionStorage.setItem('mamas_cart', JSON.stringify(st.cart)); } catch (e) {} }
-function saveForm() { try { localStorage.setItem('mamas_guest', JSON.stringify({ name: st.form.name, pitch: st.form.pitch, phone: st.form.phone })); } catch (e) {} }
+function saveForm() { try { localStorage.setItem('mamas_guest', JSON.stringify({ name: st.form.name, pitch: st.form.pitch, phone: st.form.phone, cc: st.form.cc })); } catch (e) {} }
 
 const $app = document.getElementById('app');
 const go = h => { location.hash = h; };
@@ -105,6 +108,24 @@ function dishRow(it, opts = {}) {
 function legend(hasFrozen = true) {
   return html`<div class="legend"><b style="color:var(--ink)">${t('allergens')}.</b> ${t('allergen_note')} ${hasFrozen ? html`<br>${t('frozen_note')}` : nothing}
     <div class="g">${Array.from({ length: 14 }, (_, i) => html`<span><span class="al">${i + 1}</span>${allergenName(i + 1)}</span>`)}</div></div>`;
+}
+
+// nome, piazzola e telefono (obbligatori) per ordini e prenotazioni
+function guestFields() {
+  const f = st.form;
+  const inp = k => e => { f[k] = e.target.value; };
+  if (f.cc === undefined) f.cc = guessPrefix(getLang());
+  return html`<label class="field"><span class="label">${t('name')} *</span><input name="name" autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60" required></label>
+    <label class="field" style="border:2px solid #000"><span class="label">${t('pitch')} *</span><input name="pitch" autocomplete="off" .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="font-family:Lovelo;font-size:20px;text-transform:uppercase" required></label>
+    <div class="field tel"><label class="cc"><span class="label">${t('phone_pre')}</span><select name="cc" @change=${inp('cc')}>
+        ${PREFIXES.map(([p, c]) => html`<option value=${p} ?selected=${p === f.cc}>${c} +${p}</option>`)}<option value="" ?selected=${f.cc === ''}>+ ${t('phone_other')}</option></select></label>
+      <label class="nr"><span class="label">${t('phone')} *</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder=${f.cc === '' ? '+…' : ''} .value=${f.phone || ''} @input=${inp('phone')} maxlength="30" required></label></div>
+    <div class="small" style="padding:0 4px">${t('phone_hint')}</div>`;
+}
+function checkPhone() {
+  const p = toIntl(st.form.cc ?? guessPrefix(getLang()), st.form.phone);
+  if (!p) { st.err = t((st.form.phone || '').trim() ? 'e_phone_bad' : 'e_phone_required'); draw(); }
+  return p;
 }
 
 // ------------------------------------------------------------------ HOME
@@ -380,13 +401,15 @@ function cartPage() {
     st.err = '';
     if ((f.name || '').trim().length < 2) { st.err = t('e_name_required'); draw(); return; }
     if (!(f.pitch || '').trim()) { st.err = t('e_pitch_required'); draw(); return; }
+    const phone = checkPhone(); if (!phone) return;
     if (!f.consent) { st.err = t('e_consent_required'); draw(); return; }
     st.busy = true; draw();
     try {
-      const r = await api.placeOrder({ name: f.name, pitch: f.pitch, phone: f.phone, notes: f.notes, consent: true, lang: getLang(),
+      const r = await api.placeOrder({ name: f.name, pitch: f.pitch, phone, notes: f.notes, consent: true, lang: getLang(),
         items: lines.map(l => orderItem(l.key, l.q)) });
       saveForm();
-      addMine({ kind: 'order', token: r.token, num: r.num, at: Date.now() });
+      addMine({ kind: 'order', token: r.token, num: r.num, at: Date.now(), seen: 'new' });
+      trackSoon();
       st.cart = {}; saveCart(); f.notes = '';
       st.busy = false;
       go('#/ordine/' + r.token);
@@ -401,7 +424,7 @@ function cartPage() {
   };
   const inp = k => e => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
   // stima per questo carrello: piatti e coda attuale di cucina e pizzeria
-  const key = lines.map(l => l.key + 'x' + l.q).join(',');
+  const key = lines.map(l => l.key + 'x' + l.q).join(',') + '|' + st.ta?.wait;
   if (open && st.est?.key !== key) {
     st.est = { key, n: null };
     api.estimate(lines.map(({ it, q }) => ({ id: it.id, qty: q }))).then(n => { if (st.est?.key === key) { st.est.n = n; draw(); } }).catch(() => {});
@@ -416,9 +439,7 @@ function cartPage() {
     ${open && st.est?.n ? html`<div class="waitbox mt16"><span class="c">${ico('clock', 22)}</span><div><b>${t('to_wait', { n: st.est.n })}</b></div></div>` : nothing}
     <form class="form mt24" @submit=${send} novalidate>
       <div class="label" style="color:var(--mute)">${t('who')}</div>
-      <label class="field"><span class="label">${t('name')} *</span><input autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60" required></label>
-      <div class="two"><label class="field" style="border:2px solid #000"><span class="label">${t('pitch')} *</span><input .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="font-family:Lovelo;font-size:20px;text-transform:uppercase" required></label>
-        <label class="field"><span class="label">${t('phone')}</span><input type="tel" autocomplete="tel" placeholder=${t('optional')} .value=${f.phone || ''} @input=${inp('phone')} maxlength="30"></label></div>
+      ${guestFields()}
       <label class="field"><span class="label">${t('kitchen_notes')}</span><textarea rows="2" placeholder=${t('kitchen_ph')} .value=${f.notes || ''} @input=${inp('notes')} maxlength="400"></textarea></label>
       <div class="paybox mt8">${ico('euro', 22)}<div>${unsafeHTML(t('pay_note'))}</div></div>
       <label class="check"><input type="checkbox" .checked=${!!f.consent} @change=${inp('consent')}><span>${unsafeHTML(t('consent'))}</span></label>
@@ -434,16 +455,94 @@ function stopPoll() { clearTimeout(poll); poll = null; }
 async function loadOrder(token, first) {
   try {
     const o = await api.orderStatus(token);
-    const prev = st.order?.status;
     st.order = o || { missing: true };
-    if (o && prev && prev !== o.status && (o.status === 'ready' || o.status === 'accepted')) {
-      try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
-      if (o.status === 'ready') beep(audio, 2);
-    }
+    if (o) noteStatus(token, o);
   } catch (e) { if (first) st.order = { error: true }; }
   draw();
   stopPoll();
-  if (st.route[0] === 'ordine' && st.order && ['new', 'accepted', 'ready'].includes(st.order.status)) poll = setTimeout(() => loadOrder(token), 7000);
+  if (st.route[0] === 'ordine' && isLive(st.order)) poll = setTimeout(() => loadOrder(token), 7000);
+}
+
+// ------------------------------------------------------------------ AVVISI SULL'ORDINE
+// Gli ordini in corso si seguono da qualsiasi pagina del portale. Ogni cambio di stato
+// passa da noteStatus: è l'unico punto che decide come avvisare il cliente.
+const isLive = o => ['new', 'accepted', 'ready'].includes(o?.status);
+const RANK = { new: 0, accepted: 1, ready: 2 };
+const liveMine = () => mine().filter(x => x.kind === 'order' && !x.done && Date.now() - x.at < 12 * 3600e3);
+function noteStatus(token, o) {
+  const m = mine().find(x => x.token === token);
+  const prev = st.live[token]?.status || m?.seen || o.status;
+  if (isLive(o)) st.live[token] = o; else delete st.live[token];
+  if (st.alert?.token === token && st.alert.kind !== o.status) st.alert = null;
+  if (st.notice?.token === token && o.status !== 'accepted') st.notice = null;
+  if (o.status !== prev) {
+    if (o.status === 'accepted') {
+      st.notice = { token }; vibrate([200, 100, 200]); if (audio) beep(audio, 1);
+      setTimeout(() => { st.notice = null; draw(); }, 8000);
+    } else if (o.status === 'ready' || o.status === 'rejected') raise(o.status, token, o);
+  }
+  // "pronto" e "rifiutato" si segnano come visti solo quando il cliente tocca l'avviso
+  if (m && st.alert?.token !== token) patchMine(token, { seen: o.status, done: !isLive(o) });
+  title();
+}
+function raise(kind, token, o) { st.alert = { kind, token, num: o.num, reason: o.reject_reason, n: 0 }; sound(); }
+function vibrate(p) { try { navigator.vibrate?.(p); } catch (e) {} }
+function sound() {
+  if (!st.alert) return;
+  st.alert.n++;
+  vibrate([500, 150, 500, 150, 500]);
+  if (audio) { if (audio.state !== 'running') audio.resume?.().catch(() => {}); alarm(audio, st.alert.kind === 'ready' ? 3 : 1, 0.7); }
+}
+// "pronto" suona ogni 6 secondi finché il cliente non tocca (al massimo 3 minuti)
+setInterval(() => { if (st.alert?.kind === 'ready' && st.alert.n < 30) sound(); }, 6000);
+function closeAlert() {
+  const { token, kind } = st.alert;
+  st.alert = null; vibrate(0);
+  patchMine(token, { seen: kind, done: kind === 'rejected' });
+  title(); go('#/ordine/' + token); draw();
+}
+function title() {
+  const l = Object.values(st.live).find(o => o.status === 'ready');
+  document.title = l ? `🔔 ${t('st_ready')} · ${l.num}` : "MAMA'S · Camping Village Conca d'Oro";
+}
+let tracking = null;
+async function track() {
+  clearTimeout(tracking);
+  const list = liveMine();
+  for (const x of list) {
+    if (st.route[0] === 'ordine' && st.route[1] === x.token) continue; // la pagina dell'ordine si aggiorna da sé
+    try { const o = await api.orderStatus(x.token); if (o) noteStatus(x.token, o); else patchMine(x.token, { done: true }); } catch (e) {}
+  }
+  if (list.length) { draw(); tracking = setTimeout(track, 8000); }
+}
+function trackSoon() { clearTimeout(tracking); tracking = setTimeout(track, 3000); }
+// il suono si può attivare solo dopo un tocco: vale anche per chi riapre il portale
+document.addEventListener('click', () => { if (liveMine().length) ensureAudio(); }, true);
+// con l'ordine aperto lo schermo resta acceso
+let wake = null;
+async function keepAwake() {
+  const want = st.route[0] === 'ordine' && isLive(st.order) && document.visibilityState === 'visible';
+  if (want && !wake) {
+    wake = 'wait';
+    try { const w = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (wake === w) wake = null; }); wake = w; } catch (e) { wake = null; }
+  } else if (!want && wake?.release) { const w = wake; wake = null; w.release().catch(() => {}); }
+}
+const minsTo = o => o.ready_at ? Math.max(0, Math.round((new Date(o.ready_at) - Date.now()) / 60000)) : null;
+function liveBar() {
+  const list = Object.entries(st.live).filter(([k]) => !(st.route[0] === 'ordine' && st.route[1] === k)).sort((a, b) => RANK[b[1].status] - RANK[a[1].status]);
+  if (!list.length) return nothing;
+  return html`<div class="livebars">${list.slice(0, 2).map(([k, o]) => html`<a class="livebar ${o.status}" href="#/ordine/${k}">
+    <span class="lovelo">${o.num}</span><span class="tx"><b>${t(o.status === 'ready' ? 'st_ready' : o.status === 'accepted' ? 'st_accepted' : 'st_new')}</b>${o.status !== 'ready' && o.ready_at ? html`<small>${t('about_at')} ${fmtTime(o.ready_at)}</small>` : nothing}</span>
+    <span class="go">${t('see_order')} ${ico('arrow', 16)}</span></a>`)}</div>`;
+}
+function alertScreen() {
+  const a = st.alert, ok = a.kind === 'ready';
+  return html`<div class="alertscreen ${a.kind}" role="alertdialog" aria-live="assertive" @click=${closeAlert}>
+    <span class="ring">${ico(ok ? 'bell' : 'close', 54, 'currentColor', 1.6)}</span>
+    <div class="label">${t('order_n')}</div><div class="lovelo num">${a.num}</div>
+    <div class="hand">${t(ok ? 'st_ready' : 'st_rejected')}</div>
+    <p>${ok ? t('st_ready_sub') : t('st_rejected_sub')}</p>${a.reason ? html`<p><b>${a.reason}</b></p>` : nothing}
+    <button class="btn btn-k">${t(ok ? 'coming' : 'got_it')}</button></div>`;
 }
 function orderPage(token) {
   const o = st.order;
@@ -452,20 +551,24 @@ function orderPage(token) {
   const order = ['new', 'accepted', 'ready', 'collected'];
   const idx = order.indexOf(o.status);
   const readyT = o.ready_at ? fmtTime(o.ready_at) : '';
-  const mins = o.ready_at ? Math.max(0, Math.round((new Date(o.ready_at) - Date.now()) / 60000)) : null;
+  const mins = minsTo(o);
   const steps = [
-    ['step_sent', o.status === 'new' ? t('st_new_sub', { t: readyT }) : fmtTime(o.created_at)],
-    ['step_prep', o.status === 'accepted' ? html`<b style="font-size:20px;color:#000">${t('ready_at', { t: readyT })}</b> · ${t('ready_in', { n: mins })}` : readyT && o.status !== 'new' ? t('ready_at', { t: readyT }) : ''],
-    ['step_ready', o.status === 'ready' ? t('st_ready_sub') : ''],
+    ['step_sent', fmtTime(o.created_at)],
+    ['step_prep', ''],
+    ['step_ready', o.status === 'ready' ? readyT : ''],
     ['step_done', ''],
   ];
   const bad = o.status === 'rejected' || o.status === 'cancelled';
   return html`${topbar(t('your_order'), { back: '#/' , hard: true })}
-    <div class="bignum"><span class="label" style="color:var(--mute)">${t('order_n')}</span><span class="lovelo">${o.num}</span></div>
-    <div class="pagehead" style="padding-top:0"><div class="hand" style="font-size:26px;color:#000">${
-      o.status === 'new' ? t('st_new') : o.status === 'accepted' ? t('st_accepted') : o.status === 'ready' ? t('st_ready') :
-      o.status === 'collected' ? t('st_collected') : o.status === 'rejected' ? t('st_rejected') : t('st_cancelled')}</div></div>
-    ${o.status === 'ready' ? html`<div class="statuscard" style="background:var(--rest)"><div class="hand">${t('st_ready')}</div><div class="mt8">${t('st_ready_sub')}</div></div>` : nothing}
+    <div class="ohero ${o.status}" role="status">
+      <div class="top"><span class="label">${t('order_n')}</span><span class="lovelo">${o.num}</span></div>
+      <div class="hand">${o.status === 'new' ? t('st_new') : o.status === 'accepted' ? t('st_accepted') : o.status === 'ready' ? t('st_ready') :
+        o.status === 'collected' ? t('st_collected') : o.status === 'rejected' ? t('st_rejected') : t('st_cancelled')}</div>
+      ${o.status === 'new' || o.status === 'accepted' ? html`<div class="eta"><div><span class="label">${t('about_at')}</span><span class="lovelo">${readyT}</span></div>
+          <span class="in">${mins > 0 ? t('ready_in', { n: mins }) : t('almost_ready')}</span></div><div class="prog"><i></i></div>` : nothing}
+      ${o.status === 'ready' ? html`<p>${t('st_ready_sub')}</p>` : nothing}
+    </div>
+    ${isLive(o) && o.status !== 'ready' ? html`<div class="keep">${ico('volume', 22)}<span>${t('keep_screen')}</span></div>` : nothing}
     ${bad ? html`<div class="statuscard card"><div>${o.status === 'rejected' ? t('st_rejected_sub') : ''}</div>${o.reject_reason ? html`<div class="mt8"><b>${o.reject_reason}</b></div>` : nothing}</div>` :
       html`<div class="steps">${steps.map(([k, sub], i) => html`<div class="stp ${i < idx || o.status === 'collected' ? 'done' : i === idx ? 'now' : 'next'}">
         <div class="col"><span class="cir">${i < idx || o.status === 'collected' ? ico('check', 18, '#000') : nothing}</span>${i < 3 ? html`<span class="ln"></span>` : nothing}</div>
@@ -474,7 +577,6 @@ function orderPage(token) {
       ${o.items.map(l => html`<div class="cline"><span class="q">${l.qty}×</span><span class="n">${tr(l.name)}${varLines(l)}</span><span style="font-weight:600">${money2(l.qty * l.price)}</span></div>`)}
       <div class="ctotal"><span>${t('total')}</span><span>${money2(o.total)}</span></div></div>
       <div class="small mt16">${t('pitch_short')} <b>${o.pitch}</b> · ${o.name}</div>
-      ${['new', 'accepted', 'ready'].includes(o.status) ? html`<div class="small mt8">${t('keep_open')}</div>` : nothing}
       ${o.status === 'new' ? html`<button class="btn btn-line mt24" @click=${() => { st.modal = { yes: async () => { await api.cancelOrder(token); loadOrder(token); } }; draw(); }}>${t('cancel_order')}</button>` : nothing}
       ${['collected', 'rejected', 'cancelled'].includes(o.status) ? html`<a class="btn btn-k mt24" href="#/asporto">${t('new_order')}</a>` : nothing}
     </div>`;
@@ -520,10 +622,11 @@ function bookPage() {
     if (!b.time) return;
     if ((f.name || '').trim().length < 2) { st.err = t('e_name_required'); draw(); return; }
     if (!(f.pitch || '').trim()) { st.err = t('e_pitch_required'); draw(); return; }
+    const phone = checkPhone(); if (!phone) return;
     if (!f.consent) { st.err = t('e_consent_required'); draw(); return; }
     st.busy = true; draw();
     try {
-      const r = await api.book({ venue: b.venue, day: b.day, service: b.service, time: b.time, people: b.people, name: f.name, pitch: f.pitch, phone: f.phone, notes: f.bnotes, consent: true, lang: getLang() });
+      const r = await api.book({ venue: b.venue, day: b.day, service: b.service, time: b.time, people: b.people, name: f.name, pitch: f.pitch, phone, notes: f.bnotes, consent: true, lang: getLang() });
       saveForm(); f.bnotes = '';
       addMine({ kind: 'booking', token: r.token, venue: b.venue, day: b.day, time: b.time, at: Date.now() });
       st.busy = false; b.slots = undefined;
@@ -552,9 +655,7 @@ function bookPage() {
       ${b.people >= maxP ? html`<div class="small mt8">${t('big_group')}</div>` : nothing}
       <div class="label qh">${t('your_data')}</div>
       <div class="form">
-        <label class="field"><span class="label">${t('name')} *</span><input autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60"></label>
-        <div class="two"><label class="field" style="border:2px solid #000"><span class="label">${t('pitch')} *</span><input .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="font-family:Lovelo;font-size:20px;text-transform:uppercase"></label>
-          <label class="field"><span class="label">${t('phone')}</span><input type="tel" autocomplete="tel" placeholder=${t('optional')} .value=${f.phone || ''} @input=${inp('phone')} maxlength="30"></label></div>
+        ${guestFields()}
         <label class="field"><span class="label">${t('notes')}</span><textarea rows="2" placeholder=${t('notes_ph')} .value=${f.bnotes || ''} @input=${inp('bnotes')} maxlength="400"></textarea></label>
         <label class="check"><input type="checkbox" .checked=${!!f.consent} @change=${inp('consent')}><span>${unsafeHTML(t('consent'))}</span></label>
         ${st.err ? html`<div class="errmsg">${st.err}</div>` : nothing}
@@ -720,8 +821,13 @@ function view() {
   }
 }
 function draw() {
-  render(html`${view()}${st.c && !['prenotazione'].includes(st.route[0]) ? tabbar() : nothing}
+  const live = st.c && st.route[0] !== 'prenotazione' ? liveBar() : nothing;
+  $app.classList.toggle('haslive', live !== nothing);
+  keepAwake();
+  render(html`${live}${view()}${st.c && !['prenotazione'].includes(st.route[0]) ? tabbar() : nothing}
     ${st.modal === 'lang' ? langModal() : st.modal?.yes ? confirmModal() : st.modal?.vary ? varyModal() : nothing}
+    ${st.notice && !(st.route[0] === 'ordine' && st.route[1] === st.notice.token) ? html`<a class="notice" href="#/ordine/${st.notice.token}">${ico('clock', 26)}<b>${t('n_started')}</b></a>` : nothing}
+    ${st.alert ? alertScreen() : nothing}
     ${st.toast ? html`<div class="toast">${st.toast}</div>` : nothing}`, $app);
 }
 
@@ -739,11 +845,15 @@ async function refreshTa() { try { st.ta = await api.takeawayState(); draw(); } 
 setLang(detectLang());
 window.addEventListener('hashchange', onRoute);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') { keepAwake(); return; }
+  track();
   if (st.route[0] === 'ordine') loadOrder(st.route[1]);
   if (st.route[0] === 'prenotazione') loadBooking(st.route[1]);
   if (Date.now() - (st.c?.at || 0) > 5 * 60e3) refreshContent();
 });
 onRoute();
 refreshContent().then(() => onRoute());
-setInterval(() => { if (document.visibilityState === 'visible') { refreshContent(); if (['asporto', 'carrello'].includes(st.route[0])) refreshTa(); } }, 120e3);
+track();
+setInterval(draw, 30000); // minuti che mancano
+setInterval(() => { if (document.visibilityState === 'visible') refreshContent(); }, 120e3);
+setInterval(() => { if (document.visibilityState === 'visible' && ['asporto', 'carrello'].includes(st.route[0])) refreshTa(); }, 30e3);

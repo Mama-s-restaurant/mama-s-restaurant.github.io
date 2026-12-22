@@ -13,7 +13,7 @@ create temp table ids as select
 grant select on ids to anon, authenticated;
 set local role anon;
 select 'stato', takeaway_state()->>'wait', takeaway_state()->>'open';
-select 'ordine portale', place_order(jsonb_build_object('name','Lukas','pitch','B207','consent',true,'items',
+select 'ordine portale', place_order(jsonb_build_object('name','Lukas','pitch','B207','phone','+4915123456789','consent',true,'items',
   jsonb_build_array(jsonb_build_object('id',(select pizza from ids),'qty',2), jsonb_build_object('id',(select primo from ids),'qty',1))))->>'num';
 reset role;
 select 'righe', jsonb_path_query_array(items, '$[*].st'), needs_kitchen, needs_pizza, status, wait_min from orders where num = 1 and day = rome_today();

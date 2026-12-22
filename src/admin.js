@@ -495,7 +495,7 @@ function settingsTab() {
           <div>Oltre: <input type="number" min="1" max="120" .value=${b[2][1]} @input=${num(2, 1)}> min</div></div>`; })()}
       <div class="two"><label class="field"><span class="label">Pizze nel forno in contemporanea</span><input type="number" min="1" max="60" .value=${s.pizza_capacity ?? 10} @input=${e => { s.pizza_capacity = Number(e.target.value); }}></label>
         <label class="field"><span class="label">Ordini che la cucina prepara insieme</span><input type="number" min="1" max="20" .value=${s.kitchen_parallel ?? 1} @input=${e => { s.kitchen_parallel = Number(e.target.value); }}></label></div>
-      <div class="small">L'attesa per l'ospite si calcola da sola: gli ordini si preparano in ordine d'arrivo, ognuno col suo tempo secondo i piatti; la pizzeria ne cuoce più insieme finché ci stanno nel forno. Per un ordine misto vale la parte più lenta. Si aggiorna a ogni «Inizio» e «Pronto».</div>
+      <div class="small">L'attesa per l'ospite si calcola da sola: gli ordini si preparano in ordine d'arrivo, ognuno col suo tempo secondo i piatti; la pizzeria ne cuoce più insieme finché ci stanno nel forno. Per un ordine misto vale la parte più lenta. Si aggiorna a ogni «Inizio» e «Pronto». Dal tablet del bar si può correggere a mano: vale solo per quel giorno.</div>
       <label class="field" style="max-width:420px"><span class="label">Ordini aperti al massimo per piazzola</span><input type="number" min="1" max="10" .value=${s.max_open_orders_per_pitch} @input=${e => { s.max_open_orders_per_pitch = Number(e.target.value); }}></label>
       ${i18n(s, 'takeaway_note', 'Frase sotto il tempo d\'attesa')}
       <div class="small">Gli ordini si accettano solo negli orari di apertura del locale che li riceve.</div>
