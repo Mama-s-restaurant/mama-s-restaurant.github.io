@@ -434,7 +434,7 @@ async function usersCall(body) {
 function usersTab() {
   if (!st.profiles.length) loadProfiles().then(draw);
   return html`<h1 class="ah">Utenti</h1>
-    <div class="small">Admin: vede e modifica tutto. Staff: solo la schermata del tablet (asporto, prenotazioni, esauriti, turni). Dipendente: solo i turni pubblicati; si crea da Turni → Dipendenti.</div>
+    <div class="small">Admin: vede e modifica tutto. Staff: solo la schermata del tablet (asporto, prenotazioni, esauriti, turni). Dipendente: solo i turni pubblicati, in sola lettura; può bastare un accesso unico per tutti.</div>
     <div class="asec mt16">${st.profiles.map(p => html`<div class="arow"><div class="tx"><b>${p.display_name}</b> <span class="tag ${p.role === 'admin' ? 'arrived' : 'confirmed'}">${p.role}</span><div class="small">Accesso: ${shortUser(p.email)}</div></div>
       <div class="ud" style="flex-direction:row;gap:6px">
         <button class="sbtn" @click=${async () => { const pw = prompt('Nuova password (almeno 8 caratteri) per ' + p.display_name); if (pw) usersCall({ action: 'password', user_id: p.user_id, password: pw }); }}>Password</button>
@@ -444,7 +444,7 @@ function usersTab() {
       <div class="two"><label class="field"><span class="label">Nome</span><input name="name" required placeholder="Cucina"></label>
         <label class="field"><span class="label">Accesso (parola semplice o email)</span><input name="login" required placeholder="cucina" autocapitalize="none"></label></div>
       <div class="two"><label class="field"><span class="label">Password (min. 8)</span><input name="password" required minlength="8"></label>
-        <label class="field"><span class="label">Ruolo</span><select name="role"><option value="staff">Staff (tablet)</option><option value="admin">Admin</option></select></label></div>
+        <label class="field"><span class="label">Ruolo</span><select name="role"><option value="staff">Staff (tablet)</option><option value="dipendente">Dipendente (solo turni)</option><option value="admin">Admin</option></select></label></div>
       <div class="actions"><button class="btn btn-k" ?disabled=${st.busy}>Crea utente</button></div>
     </form>`;
 }

@@ -1,6 +1,7 @@
 // Prova dei turni: compila la settimana, cambia una casella, pubblica, accesso dipendente in sola lettura.
 // I nomi dei dipendenti non stanno qui: si usa la prima persona trovata nel database di prova.
 import { createRequire } from 'module';
+import { execFileSync } from 'child_process';
 const { chromium } = createRequire(import.meta.url)('/opt/node-tools/node_modules/playwright');
 const B = 'http://localhost:54321/', OUT = process.argv[2] || '/tmp/s';
 const b = await chromium.launch(), wait = ms => new Promise(r => setTimeout(r, ms));
@@ -29,17 +30,20 @@ ok(/pubblicata/.test(await a.locator('.tbar .wk').textContent()), 'pubblicata');
 await cell.nth(1).click(); await a.locator('.opick select').selectOption('Malattia'); await a.locator('.modal .btn-k').click(); await wait(900);
 ok(/da pubblicare/.test(await a.locator('.tbar .wk').textContent()), 'segnala modifiche da pubblicare');
 await a.locator('.tviews button', { hasText: 'Dipendenti' }).click(); await wait(500); await shot(a, '4-dipendenti');
-await a.locator('.asec .arow').first().click(); await wait(200);
-await a.fill('input[aria-label="Nome di accesso"]', 'prova.uno'); await a.fill('input[aria-label=Password]', 'password9');
-await a.locator('button', { hasText: 'Crea accesso' }).click(); await wait(1200);
-ok(await a.locator('.modal').count() === 0, 'accesso dipendente creato');
 await a.locator('.tviews button', { hasText: 'Fabbisogno' }).click(); await wait(500); await shot(a, '5-fabbisogno');
 await a.locator('.asec .arow').first().click(); await wait(200); await shot(a, '6-fascia', false); await a.locator('.modal .btn-k').click(); await wait(900);
 await a.locator('.tviews button', { hasText: /^Settimana$/ }).click(); await wait(700);
 
+const getPdf = async (p, n) => { const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('button', { hasText: 'Scarica PDF' }).click()]); await dl.saveAs(`${OUT}/${n}.pdf`); return execFileSync('pdftotext', ['-layout', `${OUT}/${n}.pdf`, '-']).toString(); };
+ok(/BOZZA/.test(await getPdf(a, 'bozza')), 'PDF admin con modifiche non pubblicate: scritta BOZZA');
+// accesso «dipendente» creato da Utenti
+await a.goto(B + 'admin.html#utenti'); await wait(800);
+await a.fill('input[name=name]', 'Dipendenti'); await a.fill('input[name=login]', 'prova.uno'); await a.fill('input[name=password]', 'password9'); await a.selectOption('select[name=role]', 'dipendente'); await a.click('form .btn-k'); await wait(1200);
+await a.goto(B + 'admin.html#turni'); await wait(800);
+
 const d = await page(390, 844);
 await d.goto(B + 'staff.html'); await login(d, 'prova.uno', 'password9');
-ok(/I miei turni/.test(await d.locator('.tst').textContent()), 'il dipendente vede i suoi turni in cima');
+ok(await d.locator('.turni tbody tr:not(.gh)').count() > 15 && await d.locator('.tst select').count() === 0, 'il dipendente vede la settimana completa di tutti');
 ok(!/Assente|Malattia/.test(await d.locator('.tst').textContent()), 'le modifiche non pubblicate non si vedono');
 ok(await d.locator('.shead .tabs').count() === 0, 'niente schede ordini e prenotazioni');
 const api = await d.evaluate(async () => { const c = window.MAMAS_CONFIG, t = JSON.parse(localStorage.getItem('mamas_auth')).access_token, h = { apikey: c.key, Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
@@ -53,7 +57,7 @@ const txt = await d.locator('.tst').textContent();
 ok(/Assente/.test(txt) && !/Malattia/.test(txt) && /cambiato/.test(txt), 'dopo la pubblicazione: «Assente» senza motivo e «cambiato»'); await shot(d, '7-dipendente');
 const t = await page(1180, 800);
 await t.goto(B + 'staff.html#turni'); await login(t, 'tablet', 'password1');
-ok(/Tutti i turni/.test(await t.locator('.tst').textContent()), 'visibile anche dalla pagina staff'); await shot(t, '8-tablet', false);
-await a.emulateMedia({ media: 'print' }); await a.pdf({ path: `${OUT}/stampa.pdf`, preferCSSPageSize: true });
-await a.emulateMedia({ media: 'screen' }); await a.setViewportSize({ width: 390, height: 844 }); await wait(300); await shot(a, '9-admin-telefono', false);
+ok(await t.locator('.turni .tp').count() > 50, 'visibile anche dalla pagina staff'); await shot(t, '8-tablet', false);
+const pt = await getPdf(d, 'turni'); ok(/Assente/.test(pt) && !/Malattia|BOZZA/.test(pt), 'PDF dipendente completo e senza motivi delle assenze');
+await a.setViewportSize({ width: 390, height: 844 }); await wait(300); await shot(a, '9-admin-telefono', false);
 await b.close();

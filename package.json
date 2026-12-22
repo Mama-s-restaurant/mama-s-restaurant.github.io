@@ -18,6 +18,7 @@
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.1",
     "@supabase/supabase-js": "^2.120.1",
-    "lit-html": "^3.3.3"
+    "lit-html": "^3.3.3",
+    "pdf-lib": "^1.17.1"
   }
 }

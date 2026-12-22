@@ -15,7 +15,6 @@ create table if not exists public.shift_people (
   placeholder    boolean not null default false,         -- posto ancora da assumere
   active         boolean not null default true,
   sort           int not null default 0,
-  user_id        uuid unique references auth.users(id) on delete set null,
   check (cardinality(can) > 0 and can <@ array['sala','bar','cucina','pizzeria','market'])
 );
 
@@ -160,7 +159,6 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if coalesce(my_role(), '') not in ('admin','staff','dipendente') then raise exception 'forbidden' using errcode = '42501'; end if;
   return jsonb_build_object(
-    'me', (select id from shift_people where user_id = auth.uid()),
     'weeks', (select coalesce(jsonb_agg(jsonb_build_object('week', week, 'at', published_at, 'cells', published) order by week), '[]')
                 from shift_sheets where week between p_from and p_to and published is not null));
 end $$;

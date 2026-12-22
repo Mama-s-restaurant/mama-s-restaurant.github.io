@@ -23,10 +23,4 @@ export const turniStore = {
   published: (from, to) => q(sb.rpc('shifts_published', { p_from: from, p_to: to })),
   save: (t, row) => { const { id, ...d } = row; return q(id ? sb.from(TABLES[t]).update(d).eq('id', id).select().single() : sb.from(TABLES[t]).insert(d).select().single()); },
   del: (t, id) => q(sb.from(TABLES[t]).delete().eq('id', id)),
-  // accesso personale del dipendente: vede solo i turni pubblicati
-  async createLogin(person, login, password) {
-    const { data, error } = await sb.functions.invoke('admin-users', { body: { action: 'create', name: person.name, login, password, role: 'dipendente' } });
-    if (error || data?.error) throw new Error(data?.error || 'utente non creato: forse il nome di accesso esiste già');
-    await q(sb.from('shift_people').update({ user_id: data.user_id }).eq('id', person.id));
-  },
 };

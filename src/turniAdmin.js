@@ -74,7 +74,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   function pill(x) {
     if (x.kind === 'rest') return html`<div class="tp rest">Riposo</div>`;
     if (x.kind === 'oncall') return html`<div class="tp call">A chiamata</div>`;
-    if (x.kind === 'absent') return html`<div class="tp abs"><span class="noprint">${x.note || 'Assente'}</span><span class="ponly">Assente</span></div>`;
+    if (x.kind === 'absent') return html`<div class="tp abs">${x.note || 'Assente'}</div>`;
     const v = VENUES[x.venue] || {};
     return html`<div class="tp" style="background:${v.bg};color:${v.fg}"><b>${span(x.t_from, x.t_to)}</b><small>${v.name}</small></div>`;
   }
@@ -102,7 +102,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   function coverTable() {
     const rows = coverRows();
     if (!rows.length) return html`<div class="panel mt16 small">Nessun fabbisogno impostato per queste date: si aggiunge nella scheda «Fabbisogno».</div>`;
-    return html`<div class="noprint"><div class="asec-h mt16"><b>Turni coperti?</b></div>
+    return html`<div ><div class="asec-h mt16"><b>Turni coperti?</b></div>
       <div class="small">Verde: coperto. Arancione: coperto solo contando posti ancora da assumere. Rosso: manca qualcuno.</div>
       <div class="tgridw mt8"><table class="turni cov"><thead><tr><th class="nm">Locale e fascia</th>${DAYS.map(d => html`<th>${d}</th>`)}</tr></thead><tbody>
       ${rows.map(r => html`<tr><td class="nm"><b><i class="vd" style="background:${VENUES[r.venue]?.bg}"></i>${VENUES[r.venue]?.name}</b><small>${span(r.a, r.b)}</small></td>
@@ -127,13 +127,23 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   const venueChips = () => html`<div class="vch">${[['all', 'Tutti'], ...Object.entries(VENUES).map(([k, v]) => [k, v.name])].map(([k, l]) => html`<button class=${s.venue === k ? 'on' : ''} @click=${() => { s.venue = k; draw(); }}>${k !== 'all' ? html`<i class="vd" style="background:${VENUES[k].bg}"></i>` : nothing}${l}</button>`)}</div>`;
 
   // ---------------------------------------------------------------- settimana vera
+  async function pdf(sh) {
+    try {
+      const { turniPdf, download } = await import('./lib/turniPdf.js');
+      const people = s.people.filter(p => s.shifts.some(x => x.person_id === p.id && (s.venue === 'all' || x.venue === s.venue)))
+        .map(p => ({ name: p.name, g: p.can[0], days: Object.fromEntries(ALLDAYS.map(d => [d, cell(s.shifts, p.id, d).map(x => ({ k: x.kind, v: x.venue, a: x.t_from, b: x.t_to }))])) }));
+      const where = s.venue === 'all' ? '' : ` ${VENUES[s.venue].name}`;
+      download(await turniPdf({ title: `MAMA'S${where} · Turni ${weekLabel(s.week)}`, note: !sh.published_at || sh.dirty ? 'BOZZA' : '', people,
+        dates: ALLDAYS.map(d => `${Number(dateOf(d).slice(8))}/${Number(dateOf(d).slice(5, 7))}`) }), `Turni MAMA'S${where} ${s.week}.pdf`);
+    } catch (e) { toast('PDF non creato: ' + (e.message || e)); }
+  }
   const weekLabel = w => `${fmtDay(w, { day: 'numeric', month: 'long' })} – ${fmtDay(addDays(w, 6), { day: 'numeric', month: 'long', year: 'numeric' })}`;
   const waText = () => `Turni MAMA'S dal ${weekLabel(s.week)} pubblicati. Li trovi qui: ${staffUrl}`;
   function weekView() {
     const sh = sheet(), tpls = s.sheets.filter(x => !x.week), prev = s.sheets.filter(x => x.week && x.week < s.week).pop();
     const fill = (from, what) => run(() => store.copy(from, s.week), what);
     const refill = id => { if (!s.shifts.length || confirm('I turni già inseriti in questa settimana vengono sostituiti. Continuo?')) fill(id, 'Settimana compilata ✓'); };
-    return html`<div class="tbar noprint"><button class="iconbtn" aria-label="Settimana prima" @click=${go(() => { s.week = addDays(s.week, -7); })}>${ico('back')}</button>
+    return html`<div class="tbar"><button class="iconbtn" aria-label="Settimana prima" @click=${go(() => { s.week = addDays(s.week, -7); })}>${ico('back')}</button>
         <div class="wk"><b>${weekLabel(s.week)}</b>${sh?.published_at ? html`<span class="tag ${sh.dirty ? 'pending' : 'confirmed'}">${sh.dirty ? 'modifiche da pubblicare' : 'pubblicata'}</span>` : sh ? html`<span class="tag cancelled">bozza</span>` : nothing}</div>
         <button class="iconbtn" aria-label="Settimana dopo" @click=${go(() => { s.week = addDays(s.week, 7); })}>${ico('arrow')}</button>
         <input type="date" aria-label="Vai alla data" .value=${s.week} @change=${e => e.target.value && go(() => { s.week = monday(e.target.value); })()}></div>
@@ -141,12 +151,12 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
         ${tpls.map(t => html`<button class="btn btn-k" ?disabled=${s.busy} @click=${() => fill(t.id, 'Settimana compilata ✓')}>Compila con «${t.name}»</button>`)}
         ${prev ? html`<button class="btn btn-line" ?disabled=${s.busy} @click=${() => fill(prev.id, 'Settimana copiata ✓')}>Copia dalla settimana del ${fmtDay(prev.week, { day: 'numeric', month: 'long' })}</button>` : nothing}
         <button class="btn btn-line" ?disabled=${s.busy} @click=${() => fill(null, null)}>Parti da zero</button></div>`
-      : html`<div class="tbar noprint">${venueChips()}<span style="flex:1"></span>
+      : html`<div class="tbar">${venueChips()}<span style="flex:1"></span>
           ${tpls.length ? html`<select class="tsel" aria-label="Ricompila la settimana" @change=${e => { const v = Number(e.target.value); e.target.value = ''; if (v) refill(v); }}><option value="">Ricompila con…</option>${tpls.map(t => html`<option value=${t.id}>${t.name}</option>`)}</select>` : nothing}
-          <button class="sbtn" @click=${() => window.print()}>Stampa</button>
+          <button class="sbtn" @click=${() => pdf(sh)}>${ico('down', 14)} Scarica PDF</button>
           ${sh.published_at && !sh.dirty ? html`<a class="sbtn" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waText())}">Avvisa su WhatsApp</a>` : nothing}
           <button class="sbtn green" ?disabled=${s.busy || (sh.published_at && !sh.dirty)} @click=${() => run(() => store.publish(sh.id), 'Pubblicata: i dipendenti la vedono ✓')}>${sh.published_at ? 'Pubblica modifiche' : 'Pubblica'}</button></div>
-        <div class="noprint">${summary()}</div><div class="printh">MAMA'S · Turni ${weekLabel(s.week)}${s.venue === 'all' ? '' : ` · ${VENUES[s.venue].name}`}</div>${grid()}${coverTable()}`}`;
+        <div >${summary()}</div>${grid()}${coverTable()}`}`;
   }
   // ---------------------------------------------------------------- settimana tipo
   function tplView() {
@@ -173,7 +183,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   // ---------------------------------------------------------------- dipendenti
   function peopleView() {
     const row = p => html`<div class="arow ${p.active ? '' : 'hid'}" @click=${() => { s.edit = { t: 'person', row: clone(p) }; draw(); }}><div class="tx"><b>${p.name}</b> ${p.placeholder ? html`<span class="tag pending">da assumere</span>` : nothing}
-      <div class="small">${p.can.map(c => CAN[c]).join(', ')} · ${VENUES[p.venue]?.name}${p.contract_hours ? ` · ${fmtH(p.contract_hours)} h` : ' · ore da indicare'}${p.extra_ok ? ' · fa extra' : ''}${p.user_id ? ' · ha l\'accesso' : ''}${p.active ? '' : ' · non più in servizio'}</div></div>${ico('edit', 16)}</div>`;
+      <div class="small">${p.can.map(c => CAN[c]).join(', ')} · ${VENUES[p.venue]?.name}${p.contract_hours ? ` · ${fmtH(p.contract_hours)} h` : ' · ore da indicare'}${p.extra_ok ? ' · fa extra' : ''}${p.active ? '' : ' · non più in servizio'}</div></div>${ico('edit', 16)}</div>`;
     return html`<div class="small mt8">Quando assumi qualcuno, o una persona cambia, apri la riga e scrivi il nome nuovo: i turni restano.</div>
       <div class="tbar"><button class="sbtn k" @click=${() => { s.edit = { t: 'person', row: { name: '', can: ['sala'], venue: 'rest', contract_hours: 40, extra_ok: false, placeholder: false, active: true, sort: Math.max(0, ...s.people.map(p => p.sort)) + 10 } }; draw(); }}>${ico('plus', 14)} Nuova persona</button></div>
       ${GROUPS.map(([g, l]) => { const ps = s.people.filter(p => groupOf(p.can[0]) === g); return ps.length ? html`<div class="asec"><div class="asec-h"><b>${l}</b></div>${ps.map(row)}</div>` : nothing; })}`;
@@ -185,7 +195,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   }
 
   // ---------------------------------------------------------------- finestre
-  const modal = body => html`<div class="modal top noprint" @click=${e => { if (e.target === e.currentTarget && !s.busy) close(); }}><div class="box wide aform">${body}</div></div>`;
+  const modal = body => html`<div class="modal top" @click=${e => { if (e.target === e.currentTarget && !s.busy) close(); }}><div class="box wide aform">${body}</div></div>`;
   const field = (label, body) => html`<label class="field"><span class="label">${label}</span>${body}</label>`;
   const venueSel = (val, on) => html`<select @change=${e => on(e.target.value)}>${Object.entries(VENUES).map(([k, v]) => html`<option value=${k} ?selected=${k === val}>${v.name}</option>`)}</select>`;
   const dayBtns = (days, on, locked) => html`<div class="dbt">${ALLDAYS.map(d => html`<button type="button" class=${days.includes(d) ? 'on' : ''} ?disabled=${d === locked} @click=${() => { on(days.includes(d) ? days.filter(x => x !== d) : [...days, d].sort()); draw(); }}>${DAYS[d - 1]}</button>`)}</div>`;
@@ -244,10 +254,6 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
         <div><div class="label" style="margin-bottom:6px">Può coprire</div><div class="flagsform">${Object.entries(CAN).map(([k, l]) => html`<label class="ck"><input type="checkbox" .checked=${r.can.includes(k)} @change=${ev => { r.can = ev.target.checked ? [...r.can, k] : r.can.filter(x => x !== k); }}>${l}</label>`)}</div></div>
         <div class="two">${field('Locale principale', venueSel(r.venue, v => { r.venue = v; }))}${field('Ore di contratto a settimana', html`<input type="number" min="0" max="60" step="0.5" .value=${r.contract_hours ?? ''} @input=${ev => { r.contract_hours = ev.target.value === '' ? null : Number(ev.target.value); }}>`)}</div>
         <div class="flagsform">${ck('extra_ok', 'Disponibile a fare extra')}${ck('placeholder', 'Posto ancora da assumere')}${ck('active', 'In servizio')}</div>
-        ${r.id ? html`<div class="panel"><div class="label">Accesso dal telefono</div>${r.user_id ? html`<div class="small">Ha già l'accesso. Password ed eliminazione sono nella scheda «Utenti».</div>
-            <button type="button" class="sbtn mt8" @click=${() => { r.user_id = null; r.extra_ok = false; r.name = ''; draw(); }}>Subentra un'altra persona</button><div class="small mt8">Tiene i turni e scollega l'accesso di prima, che resta valido finché non lo elimini in «Utenti».</div>`
-          : html`<div class="small">Vedrà solo i turni pubblicati, non ordini e prenotazioni. Salva prima le altre modifiche.</div><div class="two mt8"><input class="tin" aria-label="Nome di accesso" placeholder="nome di accesso" autocapitalize="none" .value=${e.login || ''} @input=${ev => { e.login = ev.target.value.trim().toLowerCase(); }}><input class="tin" aria-label="Password" placeholder="password (min. 8)" autocomplete="new-password" .value=${e.pw || ''} @input=${ev => { e.pw = ev.target.value; }}></div>
-            <button type="button" class="sbtn mt8" ?disabled=${s.busy} @click=${async () => { if (!/^[a-z0-9._-]+$/.test(e.login || '') || (e.pw || '').length < 8) { toast('Serve un nome di accesso senza spazi e una password di almeno 8 caratteri'); return; } if (await run(() => store.createLogin(r, e.login, e.pw), 'Accesso creato ✓')) close(); }}>Crea accesso</button>`}</div>` : nothing}
         <div class="actions"><button type="button" class="btn btn-line" @click=${close}>Annulla</button><button class="btn btn-k" ?disabled=${s.busy}>Salva</button></div>`,
         () => store.save('people', r)); },
   };
@@ -255,7 +261,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   return {
     view() {
       if (!s.ready) { if (!s.loading && !s.err) start(); return html`<h1 class="ah">Turni</h1><div class="small">${s.err ? `Errore: ${s.err}` : 'Carico…'}</div>`; }
-      return html`<h1 class="ah noprint">Turni</h1><div class="tviews noprint">${VIEWS.map(([k, l]) => html`<button class=${s.view === k ? 'on' : ''} @click=${go(() => { s.view = k; })}>${l}</button>`)}</div>
+      return html`<h1 class="ah">Turni</h1><div class="tviews">${VIEWS.map(([k, l]) => html`<button class=${s.view === k ? 'on' : ''} @click=${go(() => { s.view = k; })}>${l}</button>`)}</div>
         ${{ settimana: weekView, tipo: tplView, fabbisogno: needsView, persone: peopleView, pronti: presetsView }[s.view]()}`;
     },
     editor: () => s.edit ? FORMS[s.edit.t](s.edit) : nothing,
