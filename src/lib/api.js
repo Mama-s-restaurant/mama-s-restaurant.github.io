@@ -18,15 +18,16 @@ export function cachedContent() { try { return JSON.parse(localStorage.getItem(C
 
 // Tutti i contenuti pubblici in una volta (pochi KB)
 export async function loadContent() {
-  const [venues, sections, items, specials, events, settings] = await Promise.all([
+  const [venues, sections, items, specials, events, settings, ingredients] = await Promise.all([
     q(sb.from('venues').select('*').order('sort')),
     q(sb.from('menu_sections').select('*').eq('visible', true).order('sort')),
     q(sb.from('menu_items').select('*').eq('visible', true).order('sort')),
     q(sb.from('specials').select('*').eq('visible', true).order('sort')),
     q(sb.from('events').select('*').eq('visible', true).gte('day', new Date(Date.now() - 864e5).toISOString().slice(0, 10)).order('day').order('time')),
     q(sb.from('settings').select('takeaway_open,takeaway_wait,takeaway_venue,takeaway_note,privacy,map_image').eq('id', 1).single()),
+    q(sb.from('ingredients').select('id,name,price,allergens,add_to,available,sort').order('sort').order('id')),
   ]);
-  const c = { venues, sections, items, specials, events, settings, at: Date.now() };
+  const c = { venues, sections, items, specials, events, settings, ingredients, at: Date.now() };
   try { localStorage.setItem(CACHE, JSON.stringify(c)); } catch (e) {}
   return c;
 }

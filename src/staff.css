@@ -320,3 +320,36 @@ body.staff{background:var(--iv) url(img/grain.png);font-size:15px}
   .turni .nm{width:104px}
   .turni{min-width:780px}
 }
+
+/* ---------------- varianti ingredienti ---------------- */
+.vars{display:block;font-size:.8em;line-height:1.35;margin-top:3px}
+.vars>span{display:block}
+.vars .vm{color:#B3341A;font-weight:800}
+.vars .vp{color:#3F5F12;font-weight:800}
+.vars .vp i{font-style:normal;font-weight:600;color:var(--mute);margin-left:8px}
+.ticket .tl .vars{font-size:19px}
+.ticket .tl div{align-items:flex-start}
+.ticket .tl .nv{padding-top:7px}
+.vpk{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+.vpk button{min-height:54px;border:1.5px solid #000;border-radius:14px;background:#fff;padding:6px 12px;text-align:left;font-weight:600;font-size:15px;display:flex;flex-direction:column;justify-content:center}
+.vpk button small{color:var(--mute);font-weight:600;font-size:12px}
+.vpk button.on{background:var(--rest)}
+.vpk button.on small{color:#000}
+.vpk button.off{border:1.5px dashed #B3341A;color:#B3341A;background:transparent}
+.vpk button.off span{text-decoration:line-through}
+.vpk button[disabled]{opacity:.35}
+.avail .sec.long{break-inside:auto}
+.ings{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ing{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 6px 0 14px;border-radius:999px;background:#000;color:var(--iv);font-weight:600;font-size:14px}
+.ing button{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.ingadd{display:flex;gap:10px;align-items:center}
+.ingadd .field{flex:1}
+.ingrow{cursor:default}
+.ingrow .tx{cursor:pointer}
+.ingsearch{height:36px;width:150px;border-radius:999px;border:1.5px solid var(--dash);background:transparent;padding:0 14px;font-size:14px}
+.pq{display:flex;gap:6px;flex:none}
+.pq button,.pq input{height:40px;width:52px;border-radius:12px;border:1.5px solid var(--dash);background:transparent;font-weight:700;font-size:14px;text-align:center}
+.pq input{width:62px;font-weight:600}
+.pq button.on{background:#000;border-color:#000;color:var(--iv)}
+.modal.top .box.nobox{max-height:90vh;margin-top:5vh;margin-bottom:0;overflow:auto}
+.actions.stick{position:sticky;bottom:-22px;background:var(--iv);margin:12px -20px -22px;padding:12px 20px 18px;border-top:1.5px solid var(--line)}
