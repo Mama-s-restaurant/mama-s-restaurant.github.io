@@ -4,6 +4,8 @@ import { sb } from './lib/api.js';
 import { setLang, ALLERGENS, LANGS } from './lib/i18n.js';
 import { ico, romeParts, addDays, fmtDay, money2, logoFor } from './lib/util.js';
 import { currentProfile, loginView, logout, shortUser } from './lib/auth.js';
+import { turniStore } from './lib/turniStore.js';
+import { turniAdmin } from './turniAdmin.js';
 
 setLang('it');
 const $app = document.getElementById('app');
@@ -432,7 +434,7 @@ async function usersCall(body) {
 function usersTab() {
   if (!st.profiles.length) loadProfiles().then(draw);
   return html`<h1 class="ah">Utenti</h1>
-    <div class="small">Admin: vede e modifica tutto. Staff: solo la schermata del tablet (asporto, prenotazioni, esauriti).</div>
+    <div class="small">Admin: vede e modifica tutto. Staff: solo la schermata del tablet (asporto, prenotazioni, esauriti, turni). Dipendente: solo i turni pubblicati; si crea da Turni → Dipendenti.</div>
     <div class="asec mt16">${st.profiles.map(p => html`<div class="arow"><div class="tx"><b>${p.display_name}</b> <span class="tag ${p.role === 'admin' ? 'arrived' : 'confirmed'}">${p.role}</span><div class="small">Accesso: ${shortUser(p.email)}</div></div>
       <div class="ud" style="flex-direction:row;gap:6px">
         <button class="sbtn" @click=${async () => { const pw = prompt('Nuova password (almeno 8 caratteri) per ' + p.display_name); if (pw) usersCall({ action: 'password', user_id: p.user_id, password: pw }); }}>Password</button>
@@ -489,8 +491,10 @@ function statsTab() {
     <div class="small mt16">Contiamo solo numeri anonimi: nessun dato personale. I nomi degli ospiti si cancellano ogni lunedì notte.</div>`;
 }
 
+const turni = turniAdmin({ store: turniStore, draw: () => draw(), toast, staffUrl: new URL('staff.html#turni', location.href).href });
+
 // ---------------------------------------------------------------- shell
-const TABS = [['menu', 'Menu e vini', 'menu'], ['specials', 'Specials', 'star'], ['eventi', 'Eventi', 'cal'], ['locali', 'Locali e orari', 'store'], ['prenotazioni', 'Prenotazioni', 'clock'], ['impostazioni', 'Asporto e privacy', 'gear'], ['utenti', 'Utenti', 'user'], ['statistiche', 'Statistiche', 'chart']];
+const TABS = [['menu', 'Menu e vini', 'menu'], ['specials', 'Specials', 'star'], ['eventi', 'Eventi', 'cal'], ['locali', 'Locali e orari', 'store'], ['prenotazioni', 'Prenotazioni', 'clock'], ['turni', 'Turni', 'user'], ['impostazioni', 'Asporto e privacy', 'gear'], ['utenti', 'Utenti', 'user'], ['statistiche', 'Statistiche', 'chart']];
 function editor() {
   const e = st.edit; if (!e || ['venue', 'booking', 'settings'].includes(e.t)) return nothing;
   const body = e.t === 'item' ? itemForm(e.row) : e.t === 'section' ? sectionForm(e.row) : e.t === 'special' ? specialForm(e.row) : e.t === 'event' ? eventForm(e.row) : nothing;
@@ -502,17 +506,17 @@ function draw() {
     render(html`${loginView(st, draw, start, 'Pagina admin')}${st.me && st.me.role !== 'admin' ? html`<div class="center small">Questo utente non è admin. <a href="staff.html">Vai al tablet</a> · <a href="#" @click=${logout}>Esci</a></div>` : nothing}`, $app);
     return;
   }
-  const body = { menu: menuTab, specials: specialsTab, eventi: eventsTab, locali: venuesTab, prenotazioni: bookingTab, impostazioni: settingsTab, utenti: usersTab, statistiche: statsTab }[st.tab] || menuTab;
+  const body = { menu: menuTab, specials: specialsTab, eventi: eventsTab, locali: venuesTab, prenotazioni: bookingTab, turni: turni.view, impostazioni: settingsTab, utenti: usersTab, statistiche: statsTab }[st.tab] || menuTab;
   render(html`<div class="adm">
     <aside><img src="img/logo_mamas_iv.png" alt="MAMA'S"><div class="label" style="color:var(--soft);margin:6px 0 18px">Admin</div>
       ${TABS.map(([k, l, i]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${ico(i, 18)} ${l}</a>`)}
       <span style="flex:1"></span>
       <a href="staff.html">${ico('bell', 18)} Tablet staff</a><a href="./" target="_blank">${ico('eye', 18)} Vedi il portale</a>
       <a href="#" @click=${e => { e.preventDefault(); logout(); }}>${ico('logout', 18)} Esci (${st.me.display_name})</a></aside>
-    <main>${st.venues.length ? body() : html`<div class="skeleton">Carico…</div>`}</main></div>
-    ${editor()}${st.toast ? html`<div class="toast">${st.toast}</div>` : nothing}`, $app);
+    <main class=${st.tab === 'turni' ? 'wide' : ''}>${st.venues.length ? body() : html`<div class="skeleton">Carico…</div>`}</main></div>
+    ${editor()}${st.tab === 'turni' ? turni.editor() : nothing}${st.toast ? html`<div class="toast">${st.toast}</div>` : nothing}`, $app);
 }
-window.addEventListener('hashchange', () => { st.tab = location.hash.replace('#', '') || 'menu'; st.edit = null; if (st.tab === 'statistiche') st.stats = null; draw(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { st.tab = location.hash.replace('#', '') || 'menu'; st.edit = null; turni.closeEditor(); if (st.tab === 'statistiche') st.stats = null; if (st.tab === 'utenti') st.profiles = []; draw(); window.scrollTo(0, 0); });
 async function start() {
   st.me = await currentProfile();
   if (st.me?.role === 'admin') { await loadAll(); }

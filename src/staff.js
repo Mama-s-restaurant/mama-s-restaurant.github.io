@@ -4,11 +4,13 @@ import { sb } from './lib/api.js';
 import { setLang, tr } from './lib/i18n.js';
 import { ico, romeParts, addDays, fmtDay, fmtTime, money2, beep, logoFor } from './lib/util.js';
 import { currentProfile, loginView, logout } from './lib/auth.js';
+import { turniStore } from './lib/turniStore.js';
+import { turniStaff } from './turniStaff.js';
 
 setLang('it');
 const $app = document.getElementById('app');
 // ogni tablet si ricorda la sua schermata (cucina, pizzeria, bar…)
-const TABS = ['bar', 'cucina', 'pizzeria', 'prenotazioni', 'esauriti'];
+const TABS = ['bar', 'cucina', 'pizzeria', 'prenotazioni', 'esauriti', 'turni'];
 function tabFromHash() {
   let t = location.hash.replace('#', '');
   if (t === 'asporto') t = 'bar';
@@ -24,6 +26,9 @@ const st = {
   armed: false, conn: false, modal: null, err: '', loginErr: '', busy: false,
   seenOrders: { kitchen: new Set(), pizza: new Set() }, seenReady: new Set(), seenRes: new Set(), ta: null, bell: null,
 };
+const turni = turniStaff({ store: turniStore, draw: () => draw() });
+// i dipendenti con accesso personale vedono solo i turni
+const onlyShifts = () => st.me?.role === 'dipendente';
 let audio = null, wake = null, chan = null;
 
 const LANGFLAG = { it: 'IT', de: 'DE', nl: 'NL', en: 'EN', fr: 'FR' };
@@ -80,6 +85,8 @@ async function loadRes() {
   if (fresh.length && st.loadedOnce) ring();
 }
 async function loadAll() {
+  if (onlyShifts() || st.tab === 'turni') await turni.load();
+  if (onlyShifts()) return;
   try {
     await Promise.all([loadOrders(), loadRes()]);
     st.loadedOnce = true;
@@ -164,7 +171,7 @@ function header() {
   const nK = todo('kitchen').filter(o => !o.kitchen_start).length, nP = todo('pizza').filter(o => !o.pizza_start).length;
   const nB = st.orders.filter(o => o.status === 'ready').length;
   const nPend = (st.pending || []).length;
-  const tabs = [['bar', 'Bar', nB], ['cucina', 'Cucina', nK], ['pizzeria', 'Pizzeria', nP], ['prenotazioni', 'Prenotazioni', nPend], ['esauriti', 'Esauriti', 0]];
+  const tabs = [['bar', 'Bar', nB], ['cucina', 'Cucina', nK], ['pizzeria', 'Pizzeria', nP], ['prenotazioni', 'Prenotazioni', nPend], ['esauriti', 'Esauriti', 0], ['turni', 'Turni', 0]];
   return html`<div class="shead">
     <img src="img/logo_mamas_iv.png" alt="MAMA'S">
     <div class="tabs">${tabs.map(([k, l, n]) => html`<a href="#${k}" class=${st.tab === k ? 'on' : ''}>${l}${n ? html`<span class="n">${n}</span>` : nothing}</a>`)}</div>
@@ -482,7 +489,7 @@ function menuModal() {
     <div style="font-weight:700;font-size:18px">${st.me?.display_name || st.me?.email}</div>
     <div class="opts">
       ${st.me?.role === 'admin' ? html`<button @click=${() => { location.href = 'admin.html'; }}>Pagina admin ${ico('gear')}</button>` : nothing}
-      <button @click=${() => { st.modal = null; arm(); }}>Prova il suono ${ico('bell')}</button>
+      ${onlyShifts() ? nothing : html`<button @click=${() => { st.modal = null; arm(); }}>Prova il suono ${ico('bell')}</button>`}
       <button @click=${() => { location.reload(); }}>Ricarica ${ico('refresh')}</button>
       <button @click=${logout}>Esci ${ico('logout')}</button>
     </div></div></div>`;
@@ -490,12 +497,17 @@ function menuModal() {
 function draw() {
   if (st.me === undefined) { render(html`<div class="skeleton">Un attimo…</div>`, $app); return; }
   if (!st.me || !st.me.role) {
-    render(html`${loginView(st, draw, start, 'Staff · asporto e prenotazioni')}${st.me && !st.me.role ? html`<div class="center small">Questo utente non ha i permessi dello staff. <a href="#" @click=${logout}>Esci</a></div>` : nothing}`, $app);
+    render(html`${loginView(st, draw, start, 'Staff')}${st.me && !st.me.role ? html`<div class="center small">Questo utente non ha i permessi dello staff. <a href="#" @click=${logout}>Esci</a></div>` : nothing}`, $app);
     return;
   }
-  const body = st.tab === 'prenotazioni' ? prenotazioni() : st.tab === 'esauriti' ? esauriti() : STATIONS[st.tab] ? stationView(STATIONS[st.tab]) : bar();
+  if (onlyShifts()) {
+    render(html`<div class="shead"><img src="img/logo_mamas_iv.png" alt="MAMA'S"><b style="flex:1">Turni</b><button class="sbtn" @click=${() => { st.modal = 'menu'; draw(); }}>${ico('user', 16)} ${st.me.display_name || ''}</button></div>
+      ${turni.view()}${st.modal === 'menu' ? menuModal() : nothing}`, $app);
+    return;
+  }
+  const body = st.tab === 'turni' ? turni.view() : st.tab === 'prenotazioni' ? prenotazioni() : st.tab === 'esauriti' ? esauriti() : STATIONS[st.tab] ? stationView(STATIONS[st.tab]) : bar();
   render(html`${header()}${body}
-    ${!st.armed ? html`<div class="overlay" @click=${arm}><div class="box"><div class="hand">Pronti?</div>
+    ${!st.armed && st.tab !== 'turni' ? html`<div class="overlay" @click=${arm}><div class="box"><div class="hand">Pronti?</div>
       <div class="mt16" style="font-size:18px">Tocca lo schermo per attivare l'avviso sonoro e tenere acceso il tablet.</div>
       <button class="btn mt24" style="background:var(--rest);color:#000">${ico('bell')} Attiva</button></div></div>` : nothing}
     ${st.modal === 'menu' ? menuModal() : st.modal?.reject ? rejectModal(st.modal.reject) : st.modal?.neworder ? newOrderModal(st.modal.neworder) : st.modal?.newres ? newResModal(st.modal.newres) : st.modal?.table ? tableModal(st.modal) : nothing}
@@ -506,6 +518,7 @@ window.addEventListener('hashchange', () => { st.tab = tabFromHash(); st.modal =
 async function start() {
   st.me = await currentProfile();
   if (!st.me?.role) { draw(); return; }
+  if (onlyShifts()) { draw(); await loadAll(); return; }
   await loadStatic();
   await loadAll();
   subscribe();

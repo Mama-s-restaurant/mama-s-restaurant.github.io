@@ -36,7 +36,7 @@ http.createServer(async (req, res) => {
     const c = claims(req); const b = JSON.parse(await body(req) || '{}');
     if (psql(`select role from profiles where user_id='${c.sub}'`) !== 'admin') return send(res, 403, { error: 'forbidden' });
     if (b.action === 'create') { const id = crypto.randomUUID(); const email = b.login.includes('@') ? b.login : b.login + '@staff.mamasrestaurant.eu';
-      psql(`insert into auth.users(id,email,pw) values ('${id}','${email}','${b.password}'); insert into profiles(user_id,display_name,role,email) values ('${id}','${b.name}','${b.role}','${email}')`); return send(res, 200, { ok: true }); }
+      psql(`insert into auth.users(id,email,pw) values ('${id}','${email}','${b.password}'); insert into profiles(user_id,display_name,role,email) values ('${id}','${b.name}','${b.role}','${email}')`); return send(res, 200, { ok: true, user_id: id }); }
     if (b.action === 'delete') { psql(`delete from auth.users where id='${b.user_id}'`); return send(res, 200, { ok: true }); }
     if (b.action === 'password') { psql(`update auth.users set pw='${b.password}' where id='${b.user_id}'`); return send(res, 200, { ok: true }); }
   }

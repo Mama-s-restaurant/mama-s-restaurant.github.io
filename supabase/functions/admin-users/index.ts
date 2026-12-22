@@ -22,11 +22,12 @@ Deno.serve(async (req) => {
       const email = login.includes('@') ? login : `${login}@${STAFF_DOMAIN}`;
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'bad_login' }, 400);
       if (String(b.password || '').length < 8) return json({ error: 'password_short' }, 400);
-      const role = b.role === 'admin' ? 'admin' : 'staff';
+      const role = ['admin', 'staff', 'dipendente'].includes(b.role) ? b.role : null;
+      if (!role) return json({ error: 'bad_role' }, 400);
       const { data, error } = await admin.auth.admin.createUser({ email, password: b.password, email_confirm: true });
       if (error) return json({ error: error.message }, 400);
       await admin.from('profiles').insert({ user_id: data.user.id, display_name: b.name || login, role, email });
-      return json({ ok: true });
+      return json({ ok: true, user_id: data.user.id });
     }
     if (b.action === 'password') {
       if (String(b.password || '').length < 8) return json({ error: 'password_short' }, 400);
