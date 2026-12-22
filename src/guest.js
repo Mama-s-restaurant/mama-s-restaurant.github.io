@@ -37,6 +37,8 @@ const $app = document.getElementById('app');
 const go = h => { location.hash = h; };
 const V = id => st.c?.venues.find(v => v.id === id);
 const sectionsOf = (venue, kind) => (st.c?.sections || []).filter(s => s.venue === venue && s.kind === kind);
+// menu unico: piatti e sezioni del bar (kind 'bar' = non ordinabili da asporto), nell'ordine scelto dall'admin
+const menuOf = venue => (st.c?.sections || []).filter(s => s.venue === venue && (s.kind === 'menu' || s.kind === 'bar'));
 const itemsOf = sid => (st.c?.items || []).filter(i => i.section_id === sid);
 const eventsOf = venue => (st.c?.events || []).filter(e => !venue || e.venue === venue);
 function toast(msg) { st.toast = msg; draw(); clearTimeout(toast.h); toast.h = setTimeout(() => { st.toast = ''; draw(); }, 3500); }
@@ -183,9 +185,8 @@ function venuesList() {
 function venue(id) {
   const v = V(id); if (!v) return notFound();
   const f = v.features || {};
-  const menuSecs = sectionsOf(id, 'menu');
+  const menuSecs = menuOf(id);
   const wineSecs = sectionsOf(id, 'wine');
-  const barSecs = sectionsOf(id, 'bar');
   const aisles = sectionsOf(id, 'aisle').flatMap(s => itemsOf(s.id));
   const today = romeParts().date;
   const specials = (st.c.specials || []).filter(x => x.venue === id && (!x.valid_from || x.valid_from <= today) && (!x.valid_to || x.valid_to >= today));
@@ -194,7 +195,6 @@ function venue(id) {
   const inlineFull = !f.wine && !f.booking; // Pool Bar: menu intero nella pagina
   const qa = [];
   if (f.menu) qa.push(['menu', t('menu'), `#/v/${id}/menu`]);
-  if (barSecs.length) qa.push(['sun', t('svc_bar'), `#/v/${id}/bar`]);
   if (f.wine && wineSecs.length) qa.push(['wine', t('wines'), `#/v/${id}/vini`]);
   if (f.booking && v.booking?.enabled) qa.push(['cal', t('book'), `#/prenota?v=${id}`]);
   if (f.takeaway) qa.push(['bag', t('takeaway'), '#/asporto']);
@@ -225,12 +225,6 @@ function venue(id) {
       ${inlineFull ? legend() : html`<div class="secnote">${t('frozen_note')}</div>
         <a class="btn btn-line mt16" href="#/v/${id}/menu">${t('see_full_menu')} ${ico('arrow')}</a>`}
     </div>` : nothing}
-    ${barSecs.length ? html`<div class="sec" id="bar">
-      <div class="sec-h"><h2>${t('bar_menu')}</h2><span class="hand">${t('bar_sub')}</span></div>
-      <div class="chips">${barSecs.map(s => html`<button class="chip ${s.id === (st.chip[id + 'bar'] ?? barSecs[0].id) ? 'on' : ''}" @click=${() => { st.chip[id + 'bar'] = s.id; draw(); }}>${tr(s.name)}</button>`)}</div>
-      ${barSecs.filter(s => s.id === (st.chip[id + 'bar'] ?? barSecs[0].id)).map(s => html`<div style="height:8px"></div>${itemsOf(s.id).map(i => dishRow(i))}${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
-      <a class="btn btn-line mt16" href="#/v/${id}/bar">${t('see_bar_menu')} ${ico('arrow')}</a>
-    </div>` : nothing}
     ${f.wine && wineSecs.length ? html`<div class="sec"><div class="winecard">
       <h2>${t('wine_list')}</h2><div class="hand">Wine is the answer…<br>what was the question?</div>
       <div class="mt16">${wineSecs.map(s => html`<div class="row"><span>${tr(s.name)}</span><span>${t('labels', { n: itemsOf(s.id).length })}</span></div>`)}</div>
@@ -259,7 +253,7 @@ function hoursBox(v) {
 }
 function menuPage(id) {
   const v = V(id); if (!v) return notFound();
-  const secs = sectionsOf(id, 'menu');
+  const secs = menuOf(id);
   return html`${topbar(`${t('menu')} · ${v.name}`, { back: `#/v/${id}` })}
     <div class="pagehead"><h1 class="meta" style="font-family:Metanoia;font-weight:400;font-size:38px">${t('menu')}</h1><div class="hand">Good food · Good wine · Good people</div></div>
     <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
@@ -267,16 +261,6 @@ function menuPage(id) {
       ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
       ${legend()}
       ${v.features?.takeaway ? html`<a class="btn btn-green mt16" href="#/asporto">${ico('bag')} ${t('order_takeaway')}</a>` : nothing}</div>`;
-}
-function barPage(id) {
-  const v = V(id); if (!v) return notFound();
-  const secs = sectionsOf(id, 'bar');
-  return html`${topbar(`${t('bar_menu')} · ${v.name}`, { back: `#/v/${id}` })}
-    <div class="pagehead"><h1 class="meta" style="font-family:Metanoia;font-weight:400;font-size:38px">${t('bar_menu')}</h1><div class="hand">${t('bar_sub')}</div></div>
-    <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
-    <div class="p20">${secs.map(s => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>${itemsOf(s.id).map(i => dishRow(i))}
-      ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
-      ${legend()}</div>`;
 }
 function winePage(id) {
   const v = V(id); if (!v) return notFound();
@@ -807,7 +791,7 @@ function view() {
   switch (r || '') {
     case '': return home();
     case 'locali': return venuesList();
-    case 'v': return b === 'menu' ? menuPage(a) : b === 'vini' ? winePage(a) : b === 'bar' ? barPage(a) : venue(a);
+    case 'v': return b === 'menu' || b === 'bar' ? menuPage(a) : b === 'vini' ? winePage(a) : venue(a);
     case 'asporto': return takeaway();
     case 'carrello': return cartPage();
     case 'ordine': return orderPage(a);
