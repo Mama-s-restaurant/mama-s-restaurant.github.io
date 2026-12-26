@@ -1,17 +1,17 @@
 // Admin > Turni: settimane, settimana tipo, fabbisogno, dipendenti, turni pronti
 import { html, nothing } from 'lit-html';
 import { ico, romeParts, addDays, dowOf, fmtDay } from './lib/util.js';
-import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, hoursOf, cell, personAlerts, coverage, needText, work, mins } from './lib/turni.js';
+import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, hoursOf, cell, personAlerts, coverage, needText, work, mins, monthSummary, monthDays, monthWeeks } from './lib/turni.js';
 
 export const monday = iso => addDays(iso, 1 - dowOf(iso));
 const clone = o => JSON.parse(JSON.stringify(o));
-const VIEWS = [['settimana', 'Settimana'], ['tipo', 'Settimana tipo'], ['fabbisogno', 'Fabbisogno'], ['persone', 'Dipendenti'], ['pronti', 'Turni pronti']];
+const VIEWS = [['settimana', 'Settimana'], ['tipo', 'Settimana tipo'], ['fabbisogno', 'Fabbisogno'], ['persone', 'Dipendenti'], ['pronti', 'Turni pronti'], ['mese', 'Riepilogo mese']];
 const ABSENT = ['Ferie', 'Malattia', 'Permesso', 'Altro'];
 const byName = (list, id) => list.find(x => x.id === id);
 
 export function turniAdmin({ store, draw, toast, staffUrl }) {
   const s = { ready: false, loading: false, view: 'settimana', week: null, tpl: null, venue: 'all', shifts: [], prev: [], loadedFor: null, edit: null, busy: false,
-    people: [], presets: [], periods: [], needs: [], sheets: [], period: null };
+    people: [], presets: [], periods: [], needs: [], sheets: [], period: null, month: null, mweeks: null };
 
   // ---------------------------------------------------------------- dati
   async function loadBase() {
@@ -27,6 +27,13 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   }
   const sheet = () => s.view === 'tipo' ? byName(s.sheets, s.tpl) : s.sheets.find(x => x.week === s.week);
   async function loadShifts() {
+    if (s.view === 'mese') {
+      const m = s.month = s.month || defaultMonth(), key = 'm:' + m; s.loadedFor = key;
+      const list = s.sheets.filter(x => x.week && monthWeeks(m).includes(x.week));
+      const got = await Promise.all(list.map(x => store.shifts(x.id)));
+      if (s.loadedFor === key) s.mweeks = Object.fromEntries(list.map((x, i) => [x.week, got[i]]));
+      return;
+    }
     const sh = sheet(), key = `${s.view === 'tipo' ? 't' : 'w'}:${sh?.id ?? s.week}`;
     s.loadedFor = key;
     const before = s.view === 'tipo' ? null : s.sheets.find(x => x.week === addDays(s.week, -7));
@@ -184,7 +191,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   function peopleView() {
     const row = p => html`<div class="arow ${p.active ? '' : 'hid'}" @click=${() => { s.edit = { t: 'person', row: clone(p) }; draw(); }}><div class="tx"><b>${p.name}</b> ${p.placeholder ? html`<span class="tag pending">da assumere</span>` : nothing}
       <div class="small">${p.can.map(c => CAN[c]).join(', ')} · ${VENUES[p.venue]?.name}${p.contract_hours ? ` · ${fmtH(p.contract_hours)} h` : ' · ore da indicare'}${p.extra_ok ? ' · fa extra' : ''}${p.active ? '' : ' · non più in servizio'}</div></div>${ico('edit', 16)}</div>`;
-    return html`<div class="small mt8">Quando assumi qualcuno, o una persona cambia, apri la riga e scrivi il nome nuovo: i turni restano.</div>
+    return html`<div class="small mt8">Quando assumi qualcuno, o una persona cambia, apri la riga e scrivi il nome nuovo: i turni restano. Se però chi va via ha già lavorato, aggiungi una nuova persona e togli «In servizio» a chi va via, altrimenti nel riepilogo del mese le sue ore passano all'altra.</div>
       <div class="tbar"><button class="sbtn k" @click=${() => { s.edit = { t: 'person', row: { name: '', can: ['sala'], venue: 'rest', contract_hours: 40, extra_ok: false, placeholder: false, active: true, sort: Math.max(0, ...s.people.map(p => p.sort)) + 10 } }; draw(); }}>${ico('plus', 14)} Nuova persona</button></div>
       ${GROUPS.map(([g, l]) => { const ps = s.people.filter(p => groupOf(p.can[0]) === g); return ps.length ? html`<div class="asec"><div class="asec-h"><b>${l}</b></div>${ps.map(row)}</div>` : nothing; })}`;
   }
@@ -192,6 +199,56 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
     return html`<div class="small mt8">Sono i pulsanti che compaiono quando si tocca una casella.</div>
       <div class="tbar"><button class="sbtn k" @click=${() => { s.edit = { t: 'preset', row: { label: '', segs: [['08:00', '15:00']], sort: Math.max(0, ...s.presets.map(p => p.sort)) + 10 } }; draw(); }}>${ico('plus', 14)} Nuovo turno pronto</button></div>
       <div class="asec">${s.presets.map(p => html`<div class="arow" @click=${() => { s.edit = { t: 'preset', row: clone(p) }; draw(); }}><div class="tx"><b>${p.label}</b><div class="small">${p.segs.map(x => span(...x)).join(' e ')}</div></div>${ico('edit', 16)}</div>`)}</div>`;
+  }
+
+  // ---------------------------------------------------------------- riepilogo del mese
+  const shiftMonth = (m, n) => { const d = new Date(`${m}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  const monthName = m => fmtDay(m + '-15', { month: 'long', year: 'numeric' });
+  const hasMonth = m => s.sheets.some(x => x.week && x.week <= monthDays(m).pop() && addDays(x.week, 6) >= m + '-01');
+  // l'ultimo mese finito: quello di oggi solo nel suo ultimo giorno
+  function closedMonth() { const t = romeParts().date, m = t.slice(0, 7); return addDays(t, 1).startsWith(m) ? shiftMonth(m, -1) : m; }
+  function defaultMonth() {
+    const c = closedMonth(); if (hasMonth(c)) return c;
+    const w = s.sheets.find(x => x.week)?.week; return w ? addDays(w, 6).slice(0, 7) : c;
+  }
+  function monthData() {
+    const m = s.month, days = monthDays(m), start = s.periods[0]?.d_from, warn = [];
+    const rows = monthSummary(m, s.people.filter(p => !p.placeholder), s.mweeks);
+    // settimane del mese senza turni, da quando si apre in poi
+    const miss = monthWeeks(m).filter(w => !s.mweeks[w] && (!start || addDays(w, 6) >= start));
+    if (miss.length) warn.push(`Settimane senza turni inseriti: ${miss.map(w => `${fmtDay(w, { day: 'numeric', month: 'long' })} – ${fmtDay(addDays(w, 6), { day: 'numeric', month: 'long' })}`).join(', ')}.`);
+    const noH = rows.filter(r => r.contract === null).map(r => r.name);
+    if (noH.length) warn.push(`Ore di contratto da indicare: ${noH.join(', ')}.`);
+    const hire = monthSummary(m, s.people.filter(p => p.placeholder), s.mweeks).map(r => r.name);
+    const open = romeParts().date < days[days.length - 1];
+    return { m, days, rows, warn, hire, open };
+  }
+  async function monthPdf(d) {
+    try {
+      const { mesePdf, download } = await import('./lib/turniPdf.js');
+      download(await mesePdf({ title: `MAMA'S · Riepilogo presenze ${monthName(d.m)}`, note: d.open ? 'PROVVISORIO: mese non concluso' : '', rows: d.rows, days: d.days, warn: d.warn }), `Riepilogo MAMA'S ${d.m}.pdf`);
+    } catch (e) { toast('PDF non creato: ' + (e.message || e)); }
+  }
+  function monthView() {
+    const nav = html`<div class="tbar"><button class="iconbtn" aria-label="Mese prima" @click=${go(() => { s.month = shiftMonth(s.month, -1); s.mweeks = null; })}>${ico('back')}</button>
+      <div class="wk"><b>${s.month ? monthName(s.month) : ''}</b></div><button class="iconbtn" aria-label="Mese dopo" @click=${go(() => { s.month = shiftMonth(s.month, 1); s.mweeks = null; })}>${ico('arrow')}</button></div>`;
+    if (!s.mweeks) return html`${nav}<div class="small mt16">Carico…</div>`;
+    const d = monthData(), extra = d.rows.filter(r => r.contract !== null && r.extra > 0);
+    return html`${nav}
+      ${!d.rows.length ? html`<div class="panel mt16">In questo mese non ci sono ancora turni di dipendenti.</div>` : html`
+      <div class="tbar">${d.open ? html`<span class="tag pending">mese non concluso</span>` : html`<span class="tag confirmed">pronto</span>`}<button class="sbtn k" @click=${() => monthPdf(d)}>${ico('down', 14)} Scarica PDF per il commercialista</button></div>
+      <div class="small mt8">Si compila da solo dai turni inseriti: prima di scaricarlo correggi le settimane se qualcuno ha fatto orari diversi o è stato assente.</div>
+      ${d.warn.length || d.hire.length ? html`<div class="tsum">${d.warn.map(w => html`<div class="li">${w}</div>`)}${d.hire.length ? html`<div class="li">Non compaiono i posti segnati «da assumere»: ${d.hire.join(', ')}. Se qualcuno ha già lavorato, mettine il nome in «Dipendenti».</div>` : nothing}</div>` : nothing}
+      <div class="tgridw"><table class="turni mese"><thead><tr><th class="nm">Dipendente</th>${['Ore/settimana', 'Ore da contratto', 'Giorni lavorati', 'Giorni di riposo', 'Giorni di ferie', 'Altre assenze'].map(h => html`<th>${h}</th>`)}</tr></thead>
+        <tbody>${d.rows.map(r => html`<tr><td class="nm"><b>${r.name}</b></td><td>${r.contract === null ? '–' : fmtH(r.contract)}</td><td><b>${r.contract === null ? 'da indicare' : fmtH(r.hours)}</b></td><td>${r.worked}</td><td>${r.rest}</td><td>${r.ferie}</td><td>${r.other}</td></tr>`)}</tbody></table></div>
+      ${extra.length ? html`<div class="panel mt16"><b>Ore extra del mese, non comprese nel PDF</b><div class="small mt8">Il PDF dice che le extra vanno comunicate a parte: usa questi numeri.</div>
+        ${extra.map(r => html`<div class="kv"><span>${r.name}</span><b>${fmtH(r.extra)} h</b></div>`)}</div>` : nothing}`}`;
+  }
+  // promemoria a fine mese e nei primi dieci giorni di quello dopo
+  function monthReady() {
+    const m = closedMonth(), t = romeParts().date;
+    if (s.view !== 'settimana' || !hasMonth(m) || (!t.startsWith(m) && Number(t.slice(8)) > 10)) return nothing;
+    return html`<div class="tsum ok">Il riepilogo di ${monthName(m)} per il commercialista è pronto. <button class="sbtn" @click=${go(() => { s.view = 'mese'; s.month = m; s.mweeks = null; })}>Apri</button></div>`;
   }
 
   // ---------------------------------------------------------------- finestre
@@ -261,8 +318,8 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   return {
     view() {
       if (!s.ready) { if (!s.loading && !s.err) start(); return html`<h1 class="ah">Turni</h1><div class="small">${s.err ? `Errore: ${s.err}` : 'Carico…'}</div>`; }
-      return html`<h1 class="ah">Turni</h1><div class="tviews">${VIEWS.map(([k, l]) => html`<button class=${s.view === k ? 'on' : ''} @click=${go(() => { s.view = k; })}>${l}</button>`)}</div>
-        ${{ settimana: weekView, tipo: tplView, fabbisogno: needsView, persone: peopleView, pronti: presetsView }[s.view]()}`;
+      return html`<h1 class="ah">Turni</h1><div class="tviews">${VIEWS.map(([k, l]) => html`<button class=${s.view === k ? 'on' : ''} @click=${go(() => { s.view = k; s.month = s.mweeks = null; })}>${l}</button>`)}</div>${monthReady()}
+        ${{ settimana: weekView, tipo: tplView, fabbisogno: needsView, persone: peopleView, pronti: presetsView, mese: monthView }[s.view]()}`;
     },
     editor: () => s.edit ? FORMS[s.edit.t](s.edit) : nothing,
     closeEditor: () => { s.edit = null; },
