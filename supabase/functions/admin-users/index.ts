@@ -16,6 +16,14 @@ Deno.serve(async (req) => {
   if (me?.role !== 'admin') return json({ error: 'forbidden' }, 403);
 
   const b = await req.json().catch(() => ({}));
+  // chi ha accesso alla Gestione (contabilità) è protetto: un altro admin non può cambiargli la password
+  // né eliminarlo, altrimenti potrebbe entrare al suo posto
+  if (['password', 'delete'].includes(b.action)) {
+    const { data: g, error } = await admin.from('gestione_access').select('user_id').in('user_id', [user.id, String(b.user_id)]);
+    if (error) return json({ error: error.message }, 500);
+    const has = (id: string) => g.some((x) => x.user_id === id);
+    if (has(String(b.user_id)) && !has(user.id)) return json({ error: 'utente protetto' }, 403);
+  }
   try {
     if (b.action === 'create') {
       const login = String(b.login || '').trim().toLowerCase();

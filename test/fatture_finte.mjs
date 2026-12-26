@@ -1,0 +1,22 @@
+// Fatture elettroniche inventate per le prove (nessun dato vero): xml, p7m, zip, nota di credito, casi da scartare
+import fs from 'fs'; import { execFileSync } from 'child_process'; import { zipSync, strToU8 } from 'fflate';
+const NOI = '01234567890';
+export const xml = ({ vat = '09876543210', name = 'Cantina Prova &amp; Figli', num = 'A/12', date = '2027-05-20', type = 'TD01', taxable = '100.00', rate = '22.00', tax = '22.00', total = '122.00', pay = '', buyer = NOI, extra = '', enc = 'UTF-8' } = {}) => `<?xml version="1.0" encoding="${enc}"?>
+<p:FatturaElettronica versione="FPR12" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2"><FatturaElettronicaHeader><CedentePrestatore><DatiAnagrafici><IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>${vat}</IdCodice></IdFiscaleIVA><Anagrafica><Denominazione>${name}</Denominazione></Anagrafica></DatiAnagrafici></CedentePrestatore><CessionarioCommittente><DatiAnagrafici><CodiceFiscale>${buyer}</CodiceFiscale><Anagrafica><Denominazione>Societa Finta Srl</Denominazione></Anagrafica></DatiAnagrafici></CessionarioCommittente></FatturaElettronicaHeader><FatturaElettronicaBody><DatiGenerali><DatiGeneraliDocumento><TipoDocumento>${type}</TipoDocumento><Divisa>EUR</Divisa><Data>${date}</Data><Numero>${num}</Numero><ImportoTotaleDocumento>${total}</ImportoTotaleDocumento></DatiGeneraliDocumento></DatiGenerali><DatiBeniServizi><DettaglioLinee><NumeroLinea>1</NumeroLinea><Descrizione>Vino bianco qualità 0,75</Descrizione><Quantita>12.00</Quantita><UnitaMisura>BT</UnitaMisura><PrezzoUnitario>8.33</PrezzoUnitario><PrezzoTotale>${taxable}</PrezzoTotale><AliquotaIVA>${rate}</AliquotaIVA></DettaglioLinee><DatiRiepilogo><AliquotaIVA>${rate}</AliquotaIVA><ImponibileImporto>${taxable}</ImponibileImporto><Imposta>${tax}</Imposta></DatiRiepilogo></DatiBeniServizi>${pay}${extra}</FatturaElettronicaBody></p:FatturaElettronica>`;
+const det = (due, amt, mp = 'MP05') => `<DettaglioPagamento><ModalitaPagamento>${mp}</ModalitaPagamento>${due}<ImportoPagamento>${amt}</ImportoPagamento><IBAN>IT60X0542811101000000123456</IBAN></DettaglioPagamento>`;
+export function make(dir) {
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  const w = (n, t, e = 'utf8') => fs.writeFileSync(`${dir}/${n}`, t, e);
+  w('rate.xml', xml({ pay: `<DatiPagamento><CondizioniPagamento>TP01</CondizioniPagamento>${det('<DataScadenzaPagamento>2027-06-05</DataScadenzaPagamento>', '61.00')}${det('<DataScadenzaPagamento>2027-07-05</DataScadenzaPagamento>', '61.00', 'MP12')}</DatiPagamento>`, extra: '<Allegati><NomeAttachment>x.pdf</NomeAttachment><Attachment>QUFBQUFB</Attachment></Allegati>' }));
+  w('accenti.xml', xml({ num: '77', vat: '11111111111', name: 'Caffè Perù', enc: 'ISO-8859-1', taxable: '200.00', rate: '10.00', tax: '20.00', total: '220.00', pay: `<DatiPagamento><CondizioniPagamento>TP02</CondizioniPagamento>${det('<DataRiferimentoTerminiPagamento>2027-05-20</DataRiferimentoTerminiPagamento><GiorniTerminiPagamento>30</GiorniTerminiPagamento>', '220.00')}</DatiPagamento>` }), 'latin1');
+  w('nota.xml', xml({ num: 'NC1', type: 'TD04', taxable: '10.00', tax: '2.20', total: '12.20' }));
+  w('emessa.xml', xml({ num: '5', vat: NOI, buyer: '22222222222' })); w('altrui.xml', xml({ num: '6', buyer: '33333333333' }));
+  w('rotta.xml', '<p:Fattura'); w('altro.xml', '<ciao/>');
+  // firmate: DER normale e BER a lunghezza indefinita, più la variante in base64
+  w('in.xml', xml({ num: 'P1' })); w('in2.xml', xml({ num: 'P2' }) + ' '.repeat(9000)); w('in3.xml', xml({ num: 'P3' }));
+  const ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'pipe' });
+  ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'k.pem', '-out', 'c.pem', '-subj', '/CN=prova', '-days', '2');
+  const sign = (i, o, ...a) => ssl('cms', '-sign', '-binary', '-nodetach', '-in', i, '-signer', 'c.pem', '-inkey', 'k.pem', '-outform', 'DER', '-out', o, ...a);
+  sign('in.xml', 'IT1_P1.xml.p7m'); sign('in2.xml', 'IT1_P2.xml.p7m', '-stream'); sign('in3.xml', 'p3.der'); w('IT1_P3.xml.p7m', fs.readFileSync(`${dir}/p3.der`).toString('base64'));
+  fs.writeFileSync(`${dir}/tutte.zip`, zipSync({ 'a/IT1_P1.xml.p7m': new Uint8Array(fs.readFileSync(`${dir}/IT1_P1.xml.p7m`)), 'z.xml': strToU8(xml({ num: 'Z1', date: '2027-04-01', vat: '44444444444', name: 'Energia Finta Spa', pay: `<DatiPagamento>${det('<DataScadenzaPagamento>2027-05-01</DataScadenzaPagamento>', '122.00', 'MP19')}</DatiPagamento>` })), 'IT1_P1_MT_001.xml': strToU8('<x/>') }));
+}

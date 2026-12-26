@@ -7,7 +7,7 @@ const INK = hex('#1B1B17'), MUTE = hex('#5E5A4C'), LINE = hex('#D6CFB2');
 const W = 841.89, H = 595.28, M = 24, NAME = 96, COL = (W - 2 * M - NAME) / 7;
 
 // documento con i caratteri pronti: safe toglie i segni che il font non ha, fit accorcia i testi lunghi
-async function open(title) {
+export async function open(title) {
   const doc = await PDFDocument.create(); doc.setTitle(title);
   const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const known = new Set(font.getCharacterSet());
