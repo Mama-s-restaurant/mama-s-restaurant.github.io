@@ -88,3 +88,34 @@ export function coverage(n, dow, shifts, people) {
   return hire.length ? { status: 'hire', miss: hire } : { status: 'ok', miss: [] };
 }
 export const needText = need => Object.keys(NEED).filter(k => Number(need[k])).map(k => `${need[k]} ${label(k, Number(need[k]))}`).join(', ');
+
+// ---------- riepilogo del mese per il commercialista ----------
+export const ABS_CODE = { Ferie: 'F', Malattia: 'M', Permesso: 'P' };
+const iso = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const monthDays = m => { const out = []; for (let d = m + '-01'; d.startsWith(m); d = iso(d, 1)) out.push(d); return out; };
+export const monthWeeks = m => { const first = m + '-01', back = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7, out = []; for (let w = iso(first, -back); w.slice(0, 7) <= m; w = iso(w, 7)) out.push(w); return out; };
+// weeks: { '2027-03-01': [turni], … } solo settimane compilate.
+// Le ore si contano a settimana fino a quelle di contratto; il resto è extra e resta a parte.
+// Una settimana a cavallo di due mesi si divide in proporzione alle ore fatte in ciascuno.
+export function monthSummary(month, people, weeks) {
+  const days = monthDays(month);
+  return people.map(p => {
+    const r = { id: p.id, name: p.name, contract: p.contract_hours === null ? null : Number(p.contract_hours), hours: 0, extra: 0, worked: 0, rest: 0, ferie: 0, other: 0, codes: {}, any: false };
+    for (const [w, shifts] of Object.entries(weeks)) {
+      const mine = shifts.filter(x => x.person_id === p.id);
+      const inMonth = mine.filter(x => iso(w, x.dow - 1).startsWith(month)); if (!inMonth.length) continue;
+      r.any = true;
+      const tot = hoursOf(mine), part = hoursOf(inMonth), cap = r.contract === null ? tot : Math.min(tot, r.contract);
+      if (tot) { r.hours += cap * part / tot; r.extra += (tot - cap) * part / tot; }
+      for (const d of new Set(inMonth.map(x => x.dow))) {
+        const c = cell(inMonth, p.id, d), abs = c.find(x => x.kind === 'absent');
+        const code = work(c).length ? 'L' : abs ? ABS_CODE[abs.note] || 'A' : c.some(x => x.kind === 'rest') ? 'R' : 'C';
+        r.codes[iso(w, d - 1)] = code;
+        if (code === 'L') r.worked++; else if (code === 'R') r.rest++; else if (code === 'F') r.ferie++; else if (code !== 'C') r.other++;
+      }
+    }
+    const q = x => Math.round(x * 4) / 4;
+    r.hours = q(r.hours); r.extra = q(r.extra);
+    return r;
+  }).filter(r => r.any).map(r => ({ ...r, days }));
+}
