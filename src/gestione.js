@@ -1,10 +1,11 @@
-// Area Gestione: corrispettivi, fatture, scadenze e fornitori. Solo per chi è in gestione_access.
+// Area Gestione: corrispettivi, fatture, scadenze e fornitori (RiBa, dipendenti e mini bilancio in gestioneConti.js). Solo per chi è in gestione_access.
 import { html, render, nothing } from 'lit-html';
 import { sb } from './lib/api.js';
 import { setLang } from './lib/i18n.js';
 import { ico, romeParts, addDays, fmtDay, cap } from './lib/util.js';
 import { currentProfile, loginView, logout } from './lib/auth.js';
 import { store } from './lib/gstStore.js';
+import { conti } from './gestioneConti.js';
 import { VEN, VEN_COST, KEYS, LABEL, CATS, METHOD, AUTO, DOC, sum, gross, net, venuesOn, num, eur, inp, dmy, monthDays, monthName, MONTHS, columns, missingDays, compare } from './lib/gst.js';
 
 setLang('it');
@@ -14,7 +15,8 @@ const st = {
   me: undefined, gate: null, ready: false, err: '', tab: location.hash.slice(1) || 'riepilogo', toast: '', busy: false, loginErr: '',
   takings: [], suppliers: [], invoices: [], dues: [], settings: {}, season: null,
   cview: 'giorno', day: null, form: null, dirty: false, month: today().slice(0, 7), year: Number(today().slice(0, 4)),
-  f: { text: '', venue: '', status: 'tutte', year: '' }, edit: null, report: null, paid: false, mfa: null,
+  f: { text: '', venue: '', status: 'tutte', year: '' }, edit: null, report: null, report2: null, dview: 'aperte', mfa: null,
+  riba: [], payroll: [], payslips: [], entries: [], pay: null, pmonth: null, bmonth: null, bview: 'anno',
 };
 const e2 = n => `€ ${eur(n)}`, e0 = n => `€ ${eur(n, 0)}`;
 const dash = n => n ? eur(n) : '–';
@@ -43,13 +45,13 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const loadTakings = async () => { st.takings = await store.takings(); };
 const loadBills = async () => { const [s, i, d] = await Promise.all([store.suppliers(), store.invoices(), store.dues()]); Object.assign(st, { suppliers: s, invoices: i, dues: d }); };
 async function loadAll() {
-  const [, , settings, venues] = await Promise.all([loadTakings(), loadBills(), store.settings(), store.venues()]);
+  const [, , settings, venues] = await Promise.all([loadTakings(), loadBills(), store.settings(), store.venues(), C.loadRiba(), C.loadPay()]);
   st.settings = settings;
   st.season = venues.map(v => v.season_to).filter(Boolean).sort().at(-1) || null;
   // si parte dall'ultimo mese con incassi, se quello in corso è vuoto
   const last = st.takings.at(-1)?.day;
   if (last && !st.takings.some(t => t.day.startsWith(st.month))) { st.month = last.slice(0, 7); st.year = Number(last.slice(0, 4)); }
-  openDay(st.day || addDays(today(), -1), true); st.ready = true;
+  openDay(st.day || addDays(today(), -1), true); C.init(); st.ready = true;
 }
 
 // ---------------------------------------------------------------- RIEPILOGO
@@ -58,13 +60,14 @@ const missing = () => missingDays(st.takings, today().slice(0, 4), today(), st.s
 function homeTab() {
   const t = today(), y = Number(t.slice(0, 4)), m = t.slice(0, 7), c = compare(st.takings, y), du = openDues();
   const late = du.filter(d => d.due && d.due < t), week = du.filter(d => d.due >= t && d.due <= addDays(t, 7));
-  const miss = missing(), todo = st.invoices.filter(incomplete).length, nodate = du.filter(d => !d.due && d.amount > 0).length;
+  const miss = missing(), rb = C.matches(), todo = st.invoices.filter(incomplete).length, nodate = du.filter(d => !d.due && d.amount > 0).length;
   const backup = st.settings.last_backup_at, oldBackup = !backup || Date.now() - Date.parse(backup) > 30 * 864e5, data = st.takings.length || st.invoices.length;
   const row = (icon, title, text, href, act) => html`<a class="arow todo" href=${href} @click=${act}>${ico(icon, 20)}<div class="tx"><b>${title}</b><div class="small">${text}</div></div>${ico('arrow', 18)}</a>`;
   const alerts = [
     late.length ? row('bell', `${late.length === 1 ? '1 pagamento scaduto' : `${late.length} pagamenti scaduti`} · ${e2(sum(late, d => d.amount))}`, late.slice(0, 3).map(d => supplier(invoice(d.invoice_id)?.supplier_id).name).join(', '), '#scadenze') : nothing,
     miss.length ? row('cal', miss.length === 1 ? 'Manca un giorno di corrispettivi' : `Mancano ${miss.length} giorni di corrispettivi`, miss.slice(0, 5).map(dmy).join(' · ') + (miss.length > 5 ? ' …' : ''), '#corrispettivi', () => { st.cview = 'giorno'; openDay(miss[0]); }) : nothing,
     todo ? row('edit', todo === 1 ? '1 fattura da completare' : `${todo} fatture da completare`, 'Manca il locale o la categoria di spesa', '#fatture', () => { st.f = { text: '', venue: '', year: '', status: 'completare' }; }) : nothing,
+    rb.length ? row('check', rb.length === 1 ? '1 RiBa da abbinare' : `${rb.length} RiBa da abbinare`, `${rb.filter(x => x.level === 'sicura').length} già riconosciute, da confermare`, '#scadenze', () => { st.dview = 'riba'; }) : nothing,
     nodate ? row('clock', nodate === 1 ? '1 pagamento senza scadenza' : `${nodate} pagamenti senza scadenza`, 'La fattura non la indica: aprila e scrivi la data', '#scadenze') : nothing,
     !st.mfa?.on ? row('gear', 'Attiva la verifica in due passaggi', 'Oltre alla password, un codice dal tuo telefono', '#sicurezza') : nothing,
     data && oldBackup ? row('down', 'Scarica una copia di sicurezza', backup ? `L'ultima è del ${dmy(backup.slice(0, 10))}` : 'Non ne hai ancora scaricata una', '#sicurezza') : nothing,
@@ -318,12 +321,12 @@ function newForm(e) {
 }
 
 // ---------------------------------------------------------------- SCADENZE
-const setPaid = (d, on) => run(async () => { await store.saveDue({ id: d.id, paid_on: on }); await loadBills(); }, on ? `Segnata come ${d.amount < 0 ? 'scalata' : 'pagata'} ✓` : 'Rimessa tra quelle da pagare');
+const setPaid = (d, on) => !on && d.riba_id ? C.undo({ id: d.riba_id }) : run(async () => { await store.saveDue({ id: d.id, paid_on: on }); await loadBills(); }, on ? `Segnata come ${d.amount < 0 ? 'scalata' : 'pagata'} ✓` : 'Rimessa tra quelle da pagare');
 function dueRow(d) {
   const i = invoice(d.invoice_id); if (!i) return nothing;
   const late = !d.paid_on && d.due && d.due < today();
   return html`<div class="arow duer"><div class="gdd ${late ? 'late' : ''}">${d.due ? html`<b>${Number(d.due.slice(8))}</b><span>${MONTHS[Number(d.due.slice(5, 7)) - 1].slice(0, 3)}</span>` : html`<b>?</b>`}</div>
-    <button class="tx" @click=${() => openInvoice(i.id)}><b>${supplier(i.supplier_id).name}</b><div class="small">${i.total < 0 ? 'Nota di credito' : DOC[i.doc_type] || 'Fattura'} ${i.number} del ${dmy(i.doc_date)}${d.method ? ` · ${METHOD[d.method] || d.method}` : ''}${AUTO.includes(d.method) ? ', addebito dalla banca' : ''}${d.paid_on ? ` · pagata il ${dmy(d.paid_on)}` : ''}</div></button>
+    <button class="tx" @click=${() => openInvoice(i.id)}><b>${supplier(i.supplier_id).name}</b><div class="small">${i.total < 0 ? 'Nota di credito' : DOC[i.doc_type] || 'Fattura'} ${i.number} del ${dmy(i.doc_date)}${d.method ? ` · ${METHOD[d.method] || d.method}` : ''}${AUTO.includes(d.method) ? ', addebito dalla banca' : ''}${d.paid_on ? ` · pagata il ${dmy(d.paid_on)}${d.riba_id ? ' con RiBa' : ''}` : ''}</div></button>
     <div class="pr">${e2(d.amount)}</div>
     ${d.paid_on ? html`<button class="sbtn" ?disabled=${st.busy} @click=${() => setPaid(d, null)}>Annulla</button>` : html`<button class="sbtn green" ?disabled=${st.busy} @click=${() => setPaid(d, today())}>${ico('check', 16)} ${d.amount < 0 ? 'Scalata' : 'Pagata'}</button>`}</div>`;
 }
@@ -331,10 +334,10 @@ function duesTab() {
   const t = today(), du = openDues(), pos = du.filter(d => d.amount >= 0), w = addDays(t, 7), m = addDays(t, 30);
   const G = [['Scadute', pos.filter(d => d.due && d.due < t)], ['Entro 7 giorni', pos.filter(d => d.due >= t && d.due <= w)], ['Entro 30 giorni', pos.filter(d => d.due > w && d.due <= m)], ['Più avanti', pos.filter(d => d.due > m)], ['Senza scadenza', pos.filter(d => !d.due)], ['Note di credito da scalare', du.filter(d => d.amount < 0)]];
   const paid = st.dues.filter(d => d.paid_on).sort((a, b) => b.paid_on.localeCompare(a.paid_on) || b.id - a.id);
-  return html`<h1 class="ah">Scadenze</h1><div class="tviews"><button class=${st.paid ? '' : 'on'} @click=${() => { st.paid = false; draw(); }}>Da pagare</button><button class=${st.paid ? 'on' : ''} @click=${() => { st.paid = true; draw(); }}>Pagate</button></div>
-    ${st.paid ? html`<div class="asec">${paid.slice(0, 100).map(dueRow)}${paid.length ? nothing : html`<div class="small">Ancora nessun pagamento registrato.</div>`}</div>`
+  return html`<h1 class="ah">Scadenze</h1><div class="tviews">${[['aperte', 'Da pagare'], ['riba', 'RiBa della banca'], ['pagate', 'Pagate']].map(([k, l]) => html`<button class=${st.dview === k ? 'on' : ''} @click=${() => { st.dview = k; draw(); }}>${l}</button>`)}</div>
+    ${st.dview === 'riba' ? C.ribaView() : html`${st.dview === 'pagate' ? html`<div class="asec">${paid.slice(0, 100).map(dueRow)}${paid.length ? nothing : html`<div class="small">Ancora nessun pagamento registrato.</div>`}</div>`
       : du.length ? G.filter(([, l]) => l.length).map(([n, l]) => html`<div class="asec"><div class="asec-h"><b>${n}</b><span style="flex:1"></span><b>${e2(sum(l, d => d.amount))}</b></div>${l.map(dueRow)}</div>`) : html`<div class="empty">Niente da pagare.</div>`}
-    <div class="small mt16">«Pagata» segna la data di oggi; per scriverne un'altra apri la fattura. Il pagamento lo fai tu dalla banca: qui si tiene solo il conto.</div>`;
+    <div class="small mt16">«Pagata» segna la data di oggi; per scriverne un'altra apri la fattura. Il pagamento lo fai tu dalla banca: qui si tiene solo il conto.</div>`}`;
 }
 
 // ---------------------------------------------------------------- FORNITORI
@@ -375,13 +378,13 @@ async function mfaCheck(ev, id) {
 }
 const codeField = () => html`<label class="field"><span class="label">Codice di 6 cifre</span><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required></label>${st.loginErr ? html`<div class="errmsg">${st.loginErr}</div>` : nothing}`;
 const backup = () => run(async () => {
-  const [{ xlsx }, { zipSync, strToU8 }, { monthSheet }, inv] = await Promise.all([import('./lib/xlsx.js'), import('fflate'), import('./lib/gstExport.js'), store.fullInvoices(), loadTakings()]);
-  const b = r => r.map(x => ({ b: x })), months = [...new Set(st.takings.map(t => t.day.slice(0, 7)))], who = id => st.suppliers.find(s => s.id === id)?.name || '';
+  const [{ xlsx }, { zipSync, strToU8 }, { monthSheet }, inv] = await Promise.all([import('./lib/xlsx.js'), import('fflate'), import('./lib/gstExport.js'), store.fullInvoices(), loadTakings(), loadBills(), C.loadRiba(), C.loadPay()]);
+  const more = C.backupData(), b = r => r.map(x => ({ b: x })), months = [...new Set(st.takings.map(t => t.day.slice(0, 7)))], who = id => st.suppliers.find(s => s.id === id)?.name || '';
   const book = xlsx([...months.map(m => monthSheet(m, st.takings.filter(t => t.day.startsWith(m)))),
     { name: 'Fatture', widths: [32, 16, 13, 13, 13, 13, 18, 22], rows: [b(['Fornitore', 'Numero', 'Data', 'Imponibile', 'IVA', 'Totale', 'Locale', 'Categoria']), ...inv.map(i => [who(i.supplier_id), i.number, { d: i.doc_date }, i.taxable, i.tax, i.total, VEN_COST[i.venue], CATS[i.category]])] },
     { name: 'Scadenze', widths: [32, 16, 13, 13, 13], rows: [b(['Fornitore', 'Fattura', 'Scadenza', 'Importo', 'Pagata il']), ...st.dues.map(d => { const i = inv.find(x => x.id === d.invoice_id); return [who(i?.supplier_id), i?.number, d.due && { d: d.due }, d.amount, d.paid_on && { d: d.paid_on }]; })] },
-    { name: 'Fornitori', widths: [32, 18, 22, 18, 40], rows: [b(['Fornitore', 'P. IVA', 'Categoria', 'Locale', 'Note']), ...st.suppliers.map(s => [s.name, s.vat, CATS[s.category], VEN_COST[s.venue], s.note])] }]);
-  const files = { "Gestione MAMA'S.xlsx": book, 'dati-completi.json': strToU8(JSON.stringify({ del: new Date().toISOString(), corrispettivi: st.takings, fornitori: st.suppliers, fatture: inv.map(({ xml, ...i }) => i), scadenze: st.dues })) };
+    { name: 'Fornitori', widths: [32, 18, 22, 18, 40], rows: [b(['Fornitore', 'P. IVA', 'Categoria', 'Locale', 'Note']), ...st.suppliers.map(s => [s.name, s.vat, CATS[s.category], VEN_COST[s.venue], s.note])] }, ...more.sheets]);
+  const files = { "Gestione MAMA'S.xlsx": book, 'dati-completi.json': strToU8(JSON.stringify({ del: new Date().toISOString(), corrispettivi: st.takings, fornitori: st.suppliers, fatture: inv.map(({ xml, ...i }) => i), scadenze: st.dues, ...more.json })) };
   for (const i of inv) if (i.xml) files[`fatture/${i.doc_date} ${i.id} ${(i.file_name || 'fattura.xml').replace(/\.p7m$/i, '').replace(/[\\/]/g, '-')}`] = strToU8(i.xml.replace(/^(<\?xml[^>]*encoding\s*=\s*["'])[\w-]+/i, '$1UTF-8'));
   saveFile(zipSync(files), `Copia Gestione MAMA'S ${today()}.zip`, 'application/zip');
   st.settings.last_backup_at = new Date().toISOString(); await store.saveSettings({ last_backup_at: st.settings.last_backup_at });
@@ -403,7 +406,9 @@ function safeTab() {
 }
 
 // ---------------------------------------------------------------- shell
-const TABS = [['riepilogo', 'Riepilogo', 'home', homeTab], ['corrispettivi', 'Corrispettivi', 'euro', takingsTab], ['fatture', 'Fatture', 'edit', billsTab], ['scadenze', 'Scadenze', 'cal', duesTab], ['fornitori', 'Fornitori', 'store', suppliersTab], ['sicurezza', 'Sicurezza', 'gear', safeTab]];
+const TABS = [['riepilogo', 'Riepilogo', 'home', homeTab], ['corrispettivi', 'Corrispettivi', 'euro', takingsTab], ['fatture', 'Fatture', 'edit', billsTab], ['scadenze', 'Scadenze', 'cal', duesTab], ['fornitori', 'Fornitori', 'store', suppliersTab], ['dipendenti', 'Dipendenti', 'user', () => C.payTab()], ['bilancio', 'Mini bilancio', 'chart', () => C.balanceTab()], ['sicurezza', 'Sicurezza', 'gear', safeTab]];
+const C = conti({ st, run, toast, draw, today, saveFile, XLSX, supplier, invoice, openInvoice, loadBills, shiftMonth });
+const WRITE = ['new', 'pay', 'line']; // qui un tocco fuori non deve far perdere quello che si è scritto
 const close = () => { st.edit = null; draw(); };
 function draw() {
   if (st.me === undefined) { render(html`<div class="skeleton">Un attimo…</div>`, $app); return; }
@@ -420,7 +425,7 @@ function draw() {
       ${TABS.map(([k, l, i]) => html`<a href="#${k}" class=${tab[0] === k ? 'on' : ''}>${ico(i, 18)} ${l}${k === 'scadenze' && late ? html`<em class="nb" aria-label="${late} scadute">${late}</em>` : nothing}</a>`)}
       <span style="flex:1"></span><a href="admin.html">${ico('menu', 18)} Vai all'admin</a><a href="#" @click=${ev => { ev.preventDefault(); logout(); }}>${ico('logout', 18)} Esci</a></aside>
     <main>${st.ready ? tab[3]() : html`<div class="skeleton">${st.err ? `Errore: ${st.err}` : 'Carico…'}</div>`}</main></div>
-    ${e ? html`<div class="modal top" @click=${ev => { if (ev.target === ev.currentTarget && e.t !== 'new') close(); }}><div class="box wide nobox aform" role="dialog" aria-modal="true"><button class="iconbtn sm x" aria-label="Chiudi" @click=${close}>${ico('close', 14)}</button>${{ inv: invoiceForm, new: newForm, sup: supplierForm }[e.t](e)}</div></div>` : nothing}
+    ${e ? html`<div class="modal top" @click=${ev => { if (ev.target === ev.currentTarget && !WRITE.includes(e.t)) close(); }}><div class="box wide nobox aform" role="dialog" aria-modal="true"><button class="iconbtn sm x" aria-label="Chiudi" @click=${close}>${ico('close', 14)}</button>${{ inv: invoiceForm, new: newForm, sup: supplierForm, ...C.forms }[e.t](e)}</div></div>` : nothing}
     ${st.toast ? html`<div class="toast" role="status">${st.toast}</div>` : nothing}`, $app);
 }
 window.addEventListener('hashchange', e => {
@@ -429,10 +434,10 @@ window.addEventListener('hashchange', e => {
     if (!confirm('Ci sono importi non salvati. Vuoi lasciarli perdere?')) { history.replaceState(null, '', '#corrispettivi'); return; }
     openDay(st.day, true);
   }
-  st.tab = next; st.edit = null; st.report = null; draw(); window.scrollTo(0, 0);
+  st.tab = next; st.edit = null; st.report = null; st.report2 = null; draw(); window.scrollTo(0, 0);
 });
 window.addEventListener('beforeunload', e => { if (st.dirty) e.preventDefault(); });
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && st.edit && st.edit.t !== 'new') close(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && st.edit && !WRITE.includes(st.edit.t)) close(); });
 async function start() {
   st.me = await currentProfile(); st.err = '';
   if (st.me) try {
