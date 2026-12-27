@@ -23,7 +23,7 @@ assert.deepEqual([due.dom, due.fest, dayText(due, '2027-04-04'), dayText(due, '2
 assert.deepEqual(special(due, 'dom'), [{ d: '2027-04-04', h: 8 }]);
 // festività: Pasquetta mobile, 4 ottobre, festivo di domenica contato una volta sola
 assert.deepEqual(['2026-04-06', '2027-03-29', '2028-04-17', '2027-10-04', '2027-03-28'].map(d => !!holiday(d)), [true, true, true, true, false]);
-assert.deepEqual(['2027-08-15', '2027-03-28', '2027-03-30'].map(dayType), ['fest', 'dom', '']);
+assert.deepEqual(['2027-08-15', '2027-06-19', '2027-03-28', '2027-03-30'].map(dayType), ['fest', 'fest', 'dom', '']);
 const ago = monthSummary('2027-08', P, { '2027-08-09': [w(2, 6, '10:00', '14:30'), w(2, 7, '10:00', '14:30')] })[0];
 assert.deepEqual([ago.hours, ago.dom, ago.fest, dayText(ago, '2027-08-14')], [9, 0, 4.5, '4,5']);
 console.log('ok riepilogo mensile');

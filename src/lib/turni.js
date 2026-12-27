@@ -94,8 +94,8 @@ export const ABS_CODE = { Ferie: 'F', Malattia: 'M', Permesso: 'P' };
 const iso = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const monthDays = m => { const out = []; for (let d = m + '-01'; d.startsWith(m); d = iso(d, 1)) out.push(d); return out; };
 export const monthWeeks = m => { const first = m + '-01', back = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7, out = []; for (let w = iso(first, -back); w.slice(0, 7) <= m; w = iso(w, 7)) out.push(w); return out; };
-// festività nazionali (il 4 ottobre dal 2026). Pasqua è già domenica, quindi non sta qui; il patrono si concorda col consulente
-const FIXED = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa dei lavoratori', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '10-04': 'San Francesco', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
+// festività nazionali (il 4 ottobre dal 2026; Pasqua è già domenica, quindi non sta qui) e patrono di Baveno (confermato da Giulia il 27/12/2026)
+const FIXED = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa dei lavoratori', '06-02': 'Festa della Repubblica', '06-19': 'Patrono di Baveno', '08-15': 'Ferragosto', '10-04': 'San Francesco', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
 function easter(y) {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
   const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
