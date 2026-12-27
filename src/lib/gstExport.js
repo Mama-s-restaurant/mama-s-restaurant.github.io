@@ -2,7 +2,7 @@
 import { rgb } from 'pdf-lib';
 import { open } from './turniPdf.js';
 import { xlsx } from './xlsx.js';
-import { VEN, LABEL, columns, sum, eur, dmy, monthDays, monthName } from './gst.js';
+import { VEN, LABEL, columns, sum, eur, dmy, monthDays, monthName, MONTHS } from './gst.js';
 
 export const NOTE = 'Importi IVA compresa. Imponibile e IVA sono scorporati dal totale del mese; gli incassi "Con fattura" sono scorporati al 10%.';
 function table(month, rows) {
@@ -34,4 +34,14 @@ export async function monthPdf(month, rows, warn) {
   days.forEach(({ d, v }) => row(dmy(d), v, font));
   foot.forEach(([l, v]) => row(l, v, bold));
   return doc.save();
+}
+
+// Mini bilancio in Excel, un mese per colonna
+export function balanceXlsx(title, b, missing) {
+  const B = v => ({ b: v }), pct = n => b.sales ? Math.round(n / b.sales * 1000) / 10 : null, row = (name, x, f = v => v) => [f(name), ...x.cells.map(c => f(c || null)), f(x.total), pct(x.total)];
+  return xlsx([{ name: 'Mini bilancio', widths: [44, ...b.months.map(() => 13), 14, 11], rows: [[B(`MAMA'S · Mini bilancio · ${title}`)], ['Senza IVA. Controllo di gestione: non sostituisce il bilancio del commercialista.'],
+    ...missing.map(([t, l]) => [`PROVVISORIO: ${t}${l.length ? ` (${l.map(monthName).join(', ')})` : ''}`]), [],
+    ['Voce', ...b.months.map(m => MONTHS[Number(m.slice(5)) - 1]), 'Totale', '% vendite'].map(B),
+    ...b.groups.filter(g => g.total || g.key !== 'definire').flatMap(g => [row(g.acc ? `${g.acc} ${g.name}` : g.name, g, B), ...g.lines.filter(l => l.total).map(l => row(`    ${l.name}`, l))]), [],
+    row('Totale ricavi', b.income, B), row('Totale costi', b.costs, B), row(b.profit.total < 0 ? 'Perdita' : 'Utile', b.profit, B)] }]);
 }

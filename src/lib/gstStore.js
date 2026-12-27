@@ -31,5 +31,19 @@ export const store = {
   delInvoice: id => q(sb.from('gst_invoices').delete().eq('id', id)),
   saveDue: ({ id, ...d }) => q(id ? sb.from('gst_dues').update(d).eq('id', id) : sb.from('gst_dues').insert(d)),
   delDue: id => q(sb.from('gst_dues').delete().eq('id', id)),
+  riba: () => all(() => sb.from('gst_riba').select('*').order('paid_on', { ascending: false }).order('id')),
+  addRiba: list => q(sb.from('gst_riba').upsert(list, { onConflict: 'effect,paid_on', ignoreDuplicates: true }).select('id')),
+  ribaConfirm: p => q(sb.rpc('gst_riba_confirm', { p })),
+  ribaUndo: id => q(sb.rpc('gst_riba_undo', { p_id: id })),
+  ribaSkip: (id, skip) => q(sb.from('gst_riba').update({ skip }).eq('id', id)),
+  payroll: () => all(() => sb.from('gst_payroll').select('*').order('month')),
+  payslips: () => all(() => sb.from('gst_payslips').select('*').order('month').order('name').order('code')),
+  savePayroll: (p, slips) => q(sb.rpc('gst_save_payroll', { p, p_slips: slips || null })),
+  delPayroll: month => q(sb.from('gst_payroll').delete().eq('month', month)),
+  entries: () => all(() => sb.from('gst_entries').select('*').order('month').order('item')),
+  async saveEntries(item, set, del) {
+    if (set.length) await q(sb.from('gst_entries').upsert(set.map(([month, amount]) => ({ month, item, amount }))));
+    if (del.length) await q(sb.from('gst_entries').delete().eq('item', item).in('month', del));
+  },
   fullInvoices: () => all(() => sb.from('gst_invoices').select('*').order('id'), 100),
 };
