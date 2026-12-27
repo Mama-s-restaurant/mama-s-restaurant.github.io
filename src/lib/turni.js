@@ -94,28 +94,40 @@ export const ABS_CODE = { Ferie: 'F', Malattia: 'M', Permesso: 'P' };
 const iso = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const monthDays = m => { const out = []; for (let d = m + '-01'; d.startsWith(m); d = iso(d, 1)) out.push(d); return out; };
 export const monthWeeks = m => { const first = m + '-01', back = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7, out = []; for (let w = iso(first, -back); w.slice(0, 7) <= m; w = iso(w, 7)) out.push(w); return out; };
+// festività nazionali (il 4 ottobre dal 2026). Pasqua è già domenica, quindi non sta qui; il patrono si concorda col consulente
+const FIXED = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa dei lavoratori', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '10-04': 'San Francesco', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+  return `${y}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String(n % 31 + 1).padStart(2, '0')}`;
+}
+export const holiday = d => FIXED[d.slice(5)] || (iso(easter(Number(d.slice(0, 4))), 1) === d ? "Lunedì dell'Angelo" : '');
+// un festivo che cade di domenica conta solo come festivo, così le ore non si sommano due volte
+export const dayType = d => holiday(d) ? 'fest' : new Date(d + 'T12:00:00Z').getUTCDay() === 0 ? 'dom' : '';
 // weeks: { '2027-03-01': [turni], … } solo settimane compilate.
-// Le ore si contano a settimana fino a quelle di contratto; il resto è extra e resta a parte.
-// Una settimana a cavallo di due mesi si divide in proporzione alle ore fatte in ciascuno.
+// Le ore si contano da lunedì a domenica fino a quelle di contratto: quelle dopo sono extra e restano a parte.
+// Così ogni giorno ha le sue ore anche nelle settimane a cavallo di due mesi.
 export function monthSummary(month, people, weeks) {
-  const days = monthDays(month);
+  const days = monthDays(month), r2 = x => Math.round(x * 100) / 100;
   return people.map(p => {
-    const r = { id: p.id, name: p.name, contract: p.contract_hours === null ? null : Number(p.contract_hours), hours: 0, extra: 0, worked: 0, rest: 0, ferie: 0, other: 0, codes: {}, any: false };
+    const r = { id: p.id, name: p.name, contract: p.contract_hours === null ? null : Number(p.contract_hours), hours: 0, extra: 0, dom: 0, fest: 0, worked: 0, rest: 0, ferie: 0, other: 0, codes: {}, day: {}, any: false };
     for (const [w, shifts] of Object.entries(weeks)) {
-      const mine = shifts.filter(x => x.person_id === p.id);
-      const inMonth = mine.filter(x => iso(w, x.dow - 1).startsWith(month)); if (!inMonth.length) continue;
-      r.any = true;
-      const tot = hoursOf(mine), part = hoursOf(inMonth), cap = r.contract === null ? tot : Math.min(tot, r.contract);
-      if (tot) { r.hours += cap * part / tot; r.extra += (tot - cap) * part / tot; }
-      for (const d of new Set(inMonth.map(x => x.dow))) {
-        const c = cell(inMonth, p.id, d), abs = c.find(x => x.kind === 'absent');
-        const code = work(c).length ? 'L' : abs ? ABS_CODE[abs.note] || 'A' : c.some(x => x.kind === 'rest') ? 'R' : 'C';
-        r.codes[iso(w, d - 1)] = code;
-        if (code === 'L') r.worked++; else if (code === 'R') r.rest++; else if (code === 'F') r.ferie++; else if (code !== 'C') r.other++;
+      const mine = shifts.filter(x => x.person_id === p.id); let left = r.contract === null ? Infinity : r.contract;
+      for (const d of ALLDAYS) {
+        const c = cell(mine, p.id, d); if (!c.length) continue;
+        const date = iso(w, d - 1), tot = hoursOf(c), h = Math.min(tot, left); left -= h;
+        if (!date.startsWith(month)) continue;
+        r.any = true;
+        const abs = c.find(x => x.kind === 'absent');
+        const code = r.codes[date] = work(c).length ? 'L' : abs ? ABS_CODE[abs.note] || 'A' : c.some(x => x.kind === 'rest') ? 'R' : 'C';
+        if (code === 'L') { r.worked++; r.day[date] = r2(h); r.hours += h; r.extra += tot - h; const t = dayType(date); if (t) r[t] += h; }
+        else if (code === 'R') r.rest++; else if (code === 'F') r.ferie++; else if (code !== 'C') r.other++;
       }
     }
-    const q = x => Math.round(x * 4) / 4;
-    r.hours = q(r.hours); r.extra = q(r.extra);
+    for (const k of ['hours', 'extra', 'dom', 'fest']) r[k] = r2(r[k]);
     return r;
   }).filter(r => r.any).map(r => ({ ...r, days }));
 }
+export const dayText = (r, d) => r.codes[d] === 'L' ? fmtH(r.day[d]) : r.codes[d] || '';
+// domeniche o festivi lavorati da una persona: [{ d, h }]
+export const special = (r, type) => r.days.filter(d => r.codes[d] === 'L' && dayType(d) === type).map(d => ({ d, h: r.day[d] }));

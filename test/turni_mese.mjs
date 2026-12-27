@@ -1,6 +1,6 @@
 // Conti del riepilogo mensile: node test/turni_mese.mjs
 import assert from 'assert';
-import { monthSummary, monthWeeks, monthDays } from '../src/lib/turni.js';
+import { monthSummary, monthWeeks, monthDays, holiday, dayType, dayText, special } from '../src/lib/turni.js';
 const w = (person_id, dow, t_from, t_to) => ({ person_id, dow, kind: 'work', venue: 'rest', t_from, t_to, note: '' });
 const k = (person_id, dow, kind, note = '') => ({ person_id, dow, kind, note });
 const P = [{ id: 1, name: 'Uno', contract_hours: 40 }, { id: 2, name: 'Due', contract_hours: 20 }, { id: 3, name: 'Tre', contract_hours: null }, { id: 4, name: 'Quattro', contract_hours: 40 }];
@@ -15,4 +15,15 @@ assert.equal(mar[0].hours + apr[0].hours, 40); assert.equal(mar[0].extra + apr[0
 const due = apr.find(r => r.id === 2);
 assert.deepEqual([due.hours, due.extra, due.worked, due.ferie, due.other, due.rest], [8, 0, 1, 1, 1, 0]);
 assert.equal(due.codes['2027-04-01'], 'F'); assert.equal(due.codes['2027-04-03'], 'C'); assert.equal(apr.find(r => r.id === 3).contract, null);
-assert.ok(!apr.some(r => r.id === 4)); console.log('ok riepilogo mensile');
+assert.ok(!apr.some(r => r.id === 4));
+// ore giorno per giorno: 8 h da martedì, la domenica è tutta oltre le 40 e vale 0
+assert.deepEqual([mar[0].day['2027-03-30'], apr[0].day['2027-04-03'], apr[0].day['2027-04-04']], [8, 8, 0]);
+assert.equal(Object.values(apr[0].day).reduce((a, b) => a + b, 0), apr[0].hours);
+assert.deepEqual([due.dom, due.fest, dayText(due, '2027-04-04'), dayText(due, '2027-04-01')], [8, 0, '8', 'F']);
+assert.deepEqual(special(due, 'dom'), [{ d: '2027-04-04', h: 8 }]);
+// festività: Pasquetta mobile, 4 ottobre, festivo di domenica contato una volta sola
+assert.deepEqual(['2026-04-06', '2027-03-29', '2028-04-17', '2027-10-04', '2027-03-28'].map(d => !!holiday(d)), [true, true, true, true, false]);
+assert.deepEqual(['2027-08-15', '2027-03-28', '2027-03-30'].map(dayType), ['fest', 'dom', '']);
+const ago = monthSummary('2027-08', P, { '2027-08-09': [w(2, 6, '10:00', '14:30'), w(2, 7, '10:00', '14:30')] })[0];
+assert.deepEqual([ago.hours, ago.dom, ago.fest, dayText(ago, '2027-08-14')], [9, 0, 4.5, '4,5']);
+console.log('ok riepilogo mensile');

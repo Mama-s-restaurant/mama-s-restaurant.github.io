@@ -1,7 +1,7 @@
 // Admin > Turni: settimane, settimana tipo, fabbisogno, dipendenti, turni pronti
 import { html, nothing } from 'lit-html';
 import { ico, romeParts, addDays, dowOf, fmtDay } from './lib/util.js';
-import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, hoursOf, cell, personAlerts, coverage, needText, work, mins, monthSummary, monthDays, monthWeeks } from './lib/turni.js';
+import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, hoursOf, cell, personAlerts, coverage, needText, work, mins, monthSummary, monthDays, monthWeeks, holiday, dayType, dayText, special } from './lib/turni.js';
 
 export const monday = iso => addDays(iso, 1 - dowOf(iso));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -233,15 +233,18 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
     const nav = html`<div class="tbar"><button class="iconbtn" aria-label="Mese prima" @click=${go(() => { s.month = shiftMonth(s.month, -1); s.mweeks = null; })}>${ico('back')}</button>
       <div class="wk"><b>${s.month ? monthName(s.month) : ''}</b></div><button class="iconbtn" aria-label="Mese dopo" @click=${go(() => { s.month = shiftMonth(s.month, 1); s.mweeks = null; })}>${ico('arrow')}</button></div>`;
     if (!s.mweeks) return html`${nav}<div class="small mt16">Carico…</div>`;
-    const d = monthData(), extra = d.rows.filter(r => r.contract !== null && r.extra > 0);
+    const d = monthData(), extra = d.rows.filter(r => r.contract !== null && r.extra > 0), fest = d.days.filter(holiday), worked = d.rows.filter(r => special(r, 'dom').length || special(r, 'fest').length);
     return html`${nav}
       ${!d.rows.length ? html`<div class="panel mt16">In questo mese non ci sono ancora turni di dipendenti.</div>` : html`
       <div class="tbar">${d.open ? html`<span class="tag pending">mese non concluso</span>` : html`<span class="tag confirmed">pronto</span>`}<button class="sbtn k" @click=${() => monthPdf(d)}>${ico('down', 14)} Scarica PDF per il commercialista</button></div>
       <div class="small mt8">Si compila da solo dai turni inseriti: prima di scaricarlo correggi le settimane se qualcuno ha fatto orari diversi o è stato assente.</div>
       ${d.warn.length || d.hire.length ? html`<div class="tsum">${d.warn.map(w => html`<div class="li">${w}</div>`)}${d.hire.length ? html`<div class="li">Non compaiono i posti segnati «da assumere»: ${d.hire.join(', ')}. Se qualcuno ha già lavorato, mettine il nome in «Dipendenti».</div>` : nothing}</div>` : nothing}
-      <div class="tgridw"><table class="turni mese"><thead><tr><th class="nm">Dipendente</th>${['Ore/settimana', 'Ore da contratto', 'Giorni lavorati', 'Giorni di riposo', 'Giorni di ferie', 'Altre assenze'].map(h => html`<th>${h}</th>`)}</tr></thead>
-        <tbody>${d.rows.map(r => html`<tr><td class="nm"><b>${r.name}</b></td><td>${r.contract === null ? '–' : fmtH(r.contract)}</td><td><b>${r.contract === null ? 'da indicare' : fmtH(r.hours)}</b></td><td>${r.worked}</td><td>${r.rest}</td><td>${r.ferie}</td><td>${r.other}</td></tr>`)}</tbody></table></div>
-      ${extra.length ? html`<div class="panel mt16"><b>Ore extra del mese, non comprese nel PDF</b><div class="small mt8">Il PDF dice che le extra vanno comunicate a parte: usa questi numeri.</div>
+      <div class="tleg small mt8"><span class="k dom"></span> Domenica <span class="k fest"></span> Festivo${fest.length ? `: ${fest.map(x => `${Number(x.slice(8))} ${holiday(x)}`).join(', ')}` : ''} · R riposo · F ferie · M malattia · P permesso · A altra assenza · C a chiamata</div>
+      <div class="tgridw"><table class="turni mese"><thead><tr><th class="nm">Dipendente</th>${d.days.map(x => html`<th class="d ${dayType(x)}">${fmtDay(x, { weekday: 'narrow' })}<br>${Number(x.slice(8))}</th>`)}${['Totale ore', 'Ore domenicali', 'Ore festive', 'Giorni lavorati', 'Riposi', 'Ferie', 'Altre assenze'].map(h => html`<th>${h}</th>`)}</tr></thead>
+        <tbody>${d.rows.map(r => html`<tr><td class="nm"><b>${r.name}</b><small>${r.contract === null ? 'contratto da indicare' : `${fmtH(r.contract)} h a settimana`}</small></td>${d.days.map(x => html`<td class="d ${dayType(x)} ${r.codes[x] && r.codes[x] !== 'L' ? 'code' : ''}">${dayText(r, x)}</td>`)}${[r.hours, r.dom, r.fest].map(v => html`<td><b>${fmtH(v)}</b></td>`)}${[r.worked, r.rest, r.ferie, r.other].map(v => html`<td>${v}</td>`)}</tr>`)}</tbody></table></div>
+      ${worked.length ? html`<div class="panel mt16"><b>Domeniche e festivi lavorati</b>
+        ${worked.map(r => html`<div class="kv"><span>${r.name}</span><span>${[['dom', 'Domeniche'], ['fest', 'Festivi']].filter(([t]) => special(r, t).length).map(([t, l]) => html`<div>${l}: ${special(r, t).map(x => `${Number(x.d.slice(8))} (${fmtH(x.h)} h)`).join(', ')} · <b>${fmtH(r[t])} h</b></div>`)}</span></div>`)}</div>` : nothing}
+      ${extra.length ? html`<div class="panel mt16"><b>Ore extra del mese, non comprese nel PDF</b><div class="small mt8">In queste settimane i turni superano le ore di contratto. Nel PDF le ore dei giorni si fermano al contratto e una riga dice che le extra vanno comunicate a parte.</div>
         ${extra.map(r => html`<div class="kv"><span>${r.name}</span><b>${fmtH(r.extra)} h</b></div>`)}</div>` : nothing}`}`;
   }
   // promemoria a fine mese e nei primi dieci giorni di quello dopo
