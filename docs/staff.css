@@ -370,6 +370,13 @@ body.staff{background:var(--iv) url(img/grain.png);font-size:15px}
 .vols>div:last-child{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .modal .opts .vols button{height:48px;padding:0;justify-content:center;font-size:15px}
 
-.turni.mese{min-width:640px}
-.turni.mese td{padding:10px 6px;font-size:15px}
-.turni.mese td.nm{padding-left:0}
+.turni.mese{min-width:1240px}
+.turni.mese td,.turni.mese th{padding:9px 3px;font-size:13px;text-align:center}
+.turni.mese th.nm,.turni.mese td.nm{padding-left:0;text-align:left}
+.turni.mese td.nm small{display:block;font-size:11.5px;opacity:.7}
+.turni.mese .d{min-width:26px;padding-left:1px;padding-right:1px}
+.turni.mese .dom,.tleg .dom{background:#FFE08A}
+.turni.mese .fest,.tleg .fest{background:#F2A65A}
+.turni.mese .code{font-weight:700;opacity:.75}
+.tleg .k{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-left:6px}
+.tleg .k:first-child{margin-left:0}

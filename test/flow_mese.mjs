@@ -21,5 +21,7 @@ ok(await p.locator('.mese tbody tr').count() > 5, 'una riga per dipendente');
 const [d] = await Promise.all([p.waitForEvent('download'), p.locator('button', { hasText: 'Scarica PDF' }).click()]); await d.saveAs(`${OUT}/mese.pdf`);
 const t = execFileSync('pdftotext', ['-layout', `${OUT}/mese.pdf`, '-']).toString();
 ok(/extra NON sono comprese/.test(t) && /marzo 2027/.test(t), 'il PDF dichiara che le extra non sono comprese');
+ok(/29 Lunedì dell'Angelo/.test(t) && /Domeniche e festivi lavorati/.test(t), 'domeniche e festivi anche a parte');
+ok(await p.locator('.mese thead th.d').count() === 31 && await p.locator('.mese thead th.fest').count() === 1, 'una colonna per giorno, festivo evidenziato');
 ok(/PROVVISORIO/.test(t) === !process.argv[3], 'provvisorio solo finché il mese non è finito');
 await b.close();

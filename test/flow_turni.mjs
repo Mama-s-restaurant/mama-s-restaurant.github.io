@@ -43,7 +43,8 @@ await a.goto(B + 'admin.html#turni'); await wait(800);
 
 const d = await page(390, 844);
 await d.goto(B + 'staff.html'); await login(d, 'prova.uno', 'password9');
-ok(await d.locator('.turni tbody tr:not(.gh)').count() > 15 && await d.locator('.tst select').count() === 0, 'il dipendente vede la settimana completa di tutti');
+ok(await d.locator('.turni tbody tr:not(.gh)').count() > 5 && await d.locator('.tst select').count() === 0, 'il dipendente vede la settimana senza scegliere il nome')
+ok(!/Cucina|Pizzeria/.test(await d.locator('.tst .gh').allTextContents().then(x => x.join())), 'cucina e pizzeria non compaiono');
 ok(!/Assente|Malattia/.test(await d.locator('.tst').textContent()), 'le modifiche non pubblicate non si vedono');
 ok(await d.locator('.shead .tabs').count() === 0, 'niente schede ordini e prenotazioni');
 const api = await d.evaluate(async () => { const c = window.MAMAS_CONFIG, t = JSON.parse(localStorage.getItem('mamas_auth')).access_token, h = { apikey: c.key, Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };

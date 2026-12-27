@@ -1,8 +1,10 @@
-// Pagina staff > Turni: settimana pubblicata completa di tutti, in sola lettura
+// Pagina staff > Turni: settimana pubblicata di sala, bar e market, in sola lettura
 import { html, nothing } from 'lit-html';
 import { ico, romeParts, addDays, dowOf, fmtDay } from './lib/util.js';
 import { VENUES, DAYS, ALLDAYS, GROUPS, groupOf, span } from './lib/turni.js';
 
+// qui si vedono solo sala, bar e market (Giulia, 27/12/2026): cucina e pizzeria restano in admin
+const SHOWN = GROUPS.filter(([g]) => g === 'sala' || g === 'market');
 const monday = iso => addDays(iso, 1 - dowOf(iso));
 export function turniStaff({ store, draw }) {
   const s = { week: monday(romeParts().date), weeks: null, err: '', first: true };
@@ -23,11 +25,11 @@ export function turniStaff({ store, draw }) {
   function people(cells) {
     const m = new Map();
     for (const c of cells) { if (!m.has(c.p)) m.set(c.p, { name: c.n, g: c.g, s: c.s, days: {}, changed: {} }); m.get(c.p).days[c.d] = c.e; m.get(c.p).changed[c.d] = c.c; }
-    return [...m.values()].sort((a, b) => a.s - b.s);
+    return [...m.values()].filter(p => SHOWN.some(([g]) => g === groupOf(p.g))).sort((a, b) => a.s - b.s);
   }
   async function pdf(list) {
     s.err = '';
-    try { const { turniPdf, download } = await import('./lib/turniPdf.js'); download(await turniPdf({ title: `MAMA'S · Turni ${label()}`, people: list, dates: ALLDAYS.map(dm) }), `Turni MAMA'S ${s.week}.pdf`); }
+    try { const { turniPdf, download } = await import('./lib/turniPdf.js'); download(await turniPdf({ title: `MAMA'S · Turni sala, bar e market ${label()}`, people: list, dates: ALLDAYS.map(dm) }), `Turni MAMA'S ${s.week}.pdf`); }
     catch (e) { s.err = 'PDF non creato, riprova.'; }
     draw();
   }
@@ -44,7 +46,7 @@ export function turniStaff({ store, draw }) {
         ${s.err ? html`<div class="notebox">${s.err}</div>` : nothing}
         ${!wk ? html`<div class="empty">I turni di questa settimana non sono ancora pubblicati.</div>` : html`<div class="tgridw"><table class="turni">
           <thead><tr><th class="nm">Dipendente</th>${ALLDAYS.map(d => html`<th class=${addDays(s.week, d - 1) === today ? 'now' : ''}>${DAYS[d - 1]} <span>${dm(d)}</span></th>`)}</tr></thead>
-          ${GROUPS.map(([g, l]) => { const ps = list.filter(p => groupOf(p.g) === g); return ps.length ? html`<tbody><tr class="gh"><td colspan="8">${l}</td></tr>
+          ${SHOWN.map(([g, l]) => { const ps = list.filter(p => groupOf(p.g) === g); return ps.length ? html`<tbody><tr class="gh"><td colspan="8">${l}</td></tr>
             ${ps.map(p => html`<tr><td class="nm"><b>${p.name}</b></td>${ALLDAYS.map(d => html`<td>${(p.days[d] || []).map(pill)}${p.changed[d] ? html`<span class="tag pending">cambiato</span>` : nothing}</td>`)}</tr>`)}</tbody>` : nothing; })}</table></div>`}</div>`;
     },
   };
