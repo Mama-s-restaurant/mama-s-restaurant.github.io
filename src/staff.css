@@ -239,7 +239,7 @@ body.staff{background:var(--bg);font-size:16px}
 .lines .l.tot{font-weight:800;font-size:22px}
 .lines .l .small{color:var(--mute)}
 .lines .l button.q{border:0;font-size:20px}
-.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px;max-height:38vh;overflow:auto}
+.pick{display:grid;padding:8px 8px 0 0;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px;max-height:38vh;overflow:auto}
 .pick button{position:relative;min-height:66px;border:1px solid #000;border-radius:var(--r-s);background:#fff;padding:8px 10px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;font-weight:600;font-size:14px}
 .pick button small{color:var(--mute);font-weight:600}
 .pick button.on{background:#000;color:var(--iv)}
@@ -322,6 +322,7 @@ body.staff{background:var(--bg);font-size:16px}
   .adm:has(main.wide) aside a{white-space:nowrap}
   .adm main.wide{padding:16px 14px 80px}
   .tviews{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tviews button{flex:none;white-space:nowrap;margin-bottom:0}
+  .tbar .wk{font-size:15px;flex-wrap:nowrap}
   .turni .nm{width:104px}
   .turni{min-width:780px}
 }
