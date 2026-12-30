@@ -83,7 +83,7 @@ function confirmModal() {
 function statusPill(v, fg, bg) {
   const s = venueStatus(v);
   return html`<span class="pill" style="background:${fg};color:${bg}"><span class="dot" style="background:${s.open ? '#B8E07A' : 'var(--alert)'}"></span> ${s.open ? t('open_now') : t('closed_now')}</span>
-    <span class="pill" style="border:1.5px solid ${fg}">${s.label}</span>`;
+    <span class="pill" style="border:1px solid ${fg}">${s.label}</span>`;
 }
 function evCard(e) {
   const d = e.day;
@@ -91,7 +91,7 @@ function evCard(e) {
     <div class="d chalk"><span class="label">${fmtDay(d, { weekday: 'short' }).replace('.', '')}</span><span class="hand">${Number(d.slice(8))}</span><span class="label">${fmtDay(d, { month: 'short' }).replace('.', '')}</span></div>
     <div class="b"><div class="t">${tr(e.title)}</div>
       <div class="w"><span class="dot" style="background:${COL[e.venue]}"></span>${V(e.venue)?.name}${e.time ? ' · ' + e.time : ''}</div>
-      ${tr(e.note) ? html`<div class="small" style="font-size:12px">${tr(e.note)}</div>` : nothing}</div></a>`;
+      ${tr(e.note) ? html`<div class="small">${tr(e.note)}</div>` : nothing}</div></a>`;
 }
 function allergenDots(it) {
   if (!it.allergens?.length) return nothing;
@@ -103,7 +103,7 @@ function dishRow(it, opts = {}) {
     <div class="r"><div class="n">${tr(it.name)}${it.frozen ? '*' : ''}${it.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
       <div class="p">${it.price_text || money(it.price)}</div></div>
     ${tr(it.description) ? html`<div class="small d">${tr(it.description)}</div>` : nothing}
-    ${opts.wine && it.price_glass ? html`<div class="small" style="font-size:12px">${t('glass')} ${money(it.price_glass)}</div>` : nothing}
+    ${opts.wine && it.price_glass ? html`<div class="small" style="font-size:14px">${t('glass')} ${money(it.price_glass)}</div>` : nothing}
     ${open ? html`<div class="alnames">${it.allergens?.length ? html`<b>${t('allergens')}:</b> ${it.allergens.map(n => allergenName(n)).join(', ')}` : t('no_allergens')}</div>` : allergenDots(it)}
   </div>`;
 }
@@ -118,7 +118,7 @@ function guestFields() {
   const inp = k => e => { f[k] = e.target.value; };
   if (f.cc === undefined) f.cc = guessPrefix(getLang());
   return html`<label class="field"><span class="label">${t('name')} *</span><input name="name" autocomplete="name" .value=${f.name || ''} @input=${inp('name')} maxlength="60" required></label>
-    <label class="field" style="border:2px solid #000"><span class="label">${t('pitch')} *</span><input name="pitch" autocomplete="off" .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="font-family:Lovelo;font-size:20px;text-transform:uppercase" required></label>
+    <label class="field" ><span class="label">${t('pitch')} *</span><input name="pitch" autocomplete="off" .value=${f.pitch || ''} @input=${inp('pitch')} maxlength="12" style="text-transform:uppercase" required></label>
     <div class="field tel"><label class="cc"><span class="label">${t('phone_pre')}</span><select name="cc" @change=${inp('cc')}>
         ${PREFIXES.map(([p, c]) => html`<option value=${p} ?selected=${p === f.cc}>${c} +${p}</option>`)}<option value="" ?selected=${f.cc === ''}>+ ${t('phone_other')}</option></select></label>
       <label class="nr"><span class="label">${t('phone')} *</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder=${f.cc === '' ? '+…' : ''} .value=${f.phone || ''} @input=${inp('phone')} maxlength="30" required></label></div>
@@ -148,11 +148,11 @@ function home() {
     </div>
     ${myList.length ? html`<div class="p20 mt16"><a class="btn btn-line" href="#/miei">${ico('bag')} ${t('mine')}</a></div>` : nothing}
     <div class="sec">
-      <div class="sec-h"><h2>${t('our_places')}</h2><span class="hand">${t('choose')} ↓</span></div>
+      <div class="sec-h"><h2>${t('our_places')}</h2><span class="hand">${t('choose')}</span></div>
       <div class="tiles">${vs.map(tile)}</div>
     </div>
     <div class="split">
-      <div class="sec"><div class="sec-h"><h2>${t('events')}</h2><a class="hand" href="#/eventi" style="text-decoration:none">${t('see_all')} →</a></div>
+      <div class="sec"><div class="sec-h"><h2>${t('events')}</h2><a class="hand" href="#/eventi">${t('see_all')}</a></div>
         <div class="list">${evs.length ? evs.map(evCard) : html`<div class="small">${t('no_events')}</div>`}</div></div>
       <div class="sec"><div class="sec-h"><h2>${t('map')}</h2><span class="hand">${t('in_camping')}</span></div>
         <a class="mapbox" href="#/mappa" style="display:block">${mapArt()}</a></div>
@@ -215,7 +215,7 @@ function venue(id) {
     ${specials.length ? html`<div class="sec"><div class="board"><div class="in chalk">
       <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h3>${t('specials')}</h3><div class="sub">${t('specials_sub')}</div></div>${ico('wine', 30, '#F1EEE2', 1.4)}</div>
       <hr>${specials.map(s => html`<div class="sp"><span>${tr(s.name)}</span><span>${s.price_text ? (/^\d/.test(s.price_text) ? '€ ' + s.price_text : s.price_text) : ''}</span></div>`)}
-      <div class="foot">${t('while_last')} ☺</div></div></div></div>` : nothing}
+      <div class="foot">${t('while_last')}</div></div></div></div>` : nothing}
     ${f.menu && menuSecs.length ? html`<div class="sec">
       <div class="sec-h"><h2>${t('menu')}</h2><span class="hand">${seasonTxt ? '' : ''}</span></div>
       ${inlineFull ? html`<div class="chips">${menuSecs.map(s => html`<a class="chip" href="javascript:void 0" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</a>`)}</div>`
@@ -231,7 +231,7 @@ function venue(id) {
       <a class="btn mt24" style="background:var(--iv);color:#000" href="#/v/${id}/vini">${t('browse_wines')} ${ico('arrow')}</a></div></div>` : nothing}
     ${aisles.length ? html`<div class="sec"><div class="sec-h"><h2>${t('what_you_find')}</h2><span class="hand">${t('aisle_by_aisle')}</span></div>
       <div class="aisles">${aisles.map(a => html`<div class="aisle"><div class="ph" style=${a.photo ? `background-image:url(${a.photo})` : ''}></div>
-        <div class="tx"><div style="font-weight:700;font-size:15px">${tr(a.name)}</div><div class="small" style="font-size:12px;margin-top:3px">${tr(a.description)}</div></div></div>`)}</div></div>` : nothing}
+        <div class="tx"><div style="font-weight:700;font-size:15px">${tr(a.name)}</div><div class="small" style="font-size:14px;margin-top:3px">${tr(a.description)}</div></div></div>`)}</div></div>` : nothing}
     ${(v.photos || []).length > 1 ? html`<div class="sec"><div class="sec-h"><h2>${t('the_place')}</h2></div>
       <div class="gallery">${v.photos.slice(0, 3).map(p => html`<div style="background-image:url(${p})"></div>`)}</div></div>` : nothing}
     ${evs.length ? html`<div class="sec"><div class="sec-h"><h2>${t('events_here')}</h2></div><div class="list">${evs.map(evCard)}</div></div>` : nothing}
@@ -255,7 +255,7 @@ function menuPage(id) {
   const v = V(id); if (!v) return notFound();
   const secs = menuOf(id);
   return html`${topbar(`${t('menu')} · ${v.name}`, { back: `#/v/${id}` })}
-    <div class="pagehead"><h1 class="meta" style="font-family:Metanoia;font-weight:400;font-size:38px">${t('menu')}</h1><div class="hand">Good food · Good wine · Good people</div></div>
+    <div class="pagehead"><h1>${t('menu')}</h1><div class="hand">Good food · Good wine · Good people</div></div>
     <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
     <div class="p20">${secs.map(s => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>${itemsOf(s.id).map(i => dishRow(i))}
       ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
@@ -266,15 +266,15 @@ function winePage(id) {
   const v = V(id); if (!v) return notFound();
   const secs = sectionsOf(id, 'wine');
   return html`<div class="dark">${topbar(t('wine_list'), { back: `#/v/${id}`, color: '#F1EEE2' })}
-    <div class="pagehead"><h1 style="font-family:Metanoia;font-weight:400;font-size:40px;letter-spacing:.06em">WINE LIST</h1>
-      <div class="hand" style="color:#B8E07A">a dinner without wine<br>is like a day without sun</div></div>
+    <div class="pagehead"><h1 style="font-family:Metanoia;font-weight:400;font-size:46px">WINE LIST</h1>
+      <div class="hand" style="color:var(--iv)">a dinner without wine<br>is like a day without sun</div></div>
     <div class="sticky-chips"><div class="chips">${secs.map(s => html`<button class="chip" @click=${() => document.getElementById('s' + s.id)?.scrollIntoView({ behavior: 'smooth' })}>${tr(s.name)}</button>`)}</div></div>
     <div class="p20" style="padding-bottom:40px">${secs.map(s => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>
       ${itemsOf(s.id).map(i => html`<div class="dish"><div class="r"><div class="n">${tr(i.name)}${i.available ? '' : html`<span class="soldtag" style="background:#F1EEE2;color:#000">${t('sold_out')}</span>`}</div><div style="text-align:right"><div class="p">${money(i.price)}</div>
-        ${i.price_glass ? html`<div class="small" style="font-size:12px">${t('glass')} ${money(i.price_glass)}</div>` : nothing}</div></div>
+        ${i.price_glass ? html`<div class="small" style="font-size:14px">${t('glass')} ${money(i.price_glass)}</div>` : nothing}</div></div>
         ${tr(i.description) ? html`<div class="small d">${tr(i.description)}</div>` : nothing}</div>`)}
       ${tr(s.note) ? html`<div class="secnote">${tr(s.note)}</div>` : nothing}`)}
-      <div class="legend" style="border-color:rgba(241,238,226,.4);color:rgba(241,238,226,.7)">${t('allergens')}: <span class="al">12</span> ${allergenName(12)}</div></div></div>`;
+      <div class="legend" style="color:var(--iv)">${t('allergens')}: <span class="al">12</span> ${allergenName(12)}</div></div></div>`;
 }
 
 // ------------------------------------------------------------------ ASPORTO
@@ -347,7 +347,7 @@ function waitBox() {
   return html`<div class="waitbox ${open ? '' : 'off'}"><span class="c">${ico(open ? 'clock' : 'pause', 22)}</span>
     <div><b>${!ta ? t('loading') : open ? t('to_wait', { n: ta.wait }) : ta.paused ? t('to_paused') : t('to_closed')}</b>
     ${open && ta?.pizza_only ? html`<div style="font-size:13px;margin-top:3px;font-weight:600">${t('to_pizza_only')}</div>` : nothing}
-    <div style="font-size:12px;margin-top:3px">${tr(st.c.settings?.takeaway_note)}</div></div></div>`;
+    <div style="font-size:14px;margin-top:3px">${tr(st.c.settings?.takeaway_note)}</div></div></div>`;
 }
 function takeaway() {
   const groups = taItems();
@@ -361,7 +361,7 @@ function takeaway() {
     <div class="p20">${groups.map(({ s, items }) => html`<div class="sech" id=${'s' + s.id}>${tr(s.name)}</div>
       ${items.map(i => { const q = st.cart[i.id] || 0; const vars = cartLines().filter(l => l.it.id === i.id && l.key !== String(i.id));
         return html`<div class="item ${vars.length ? 'hasv' : ''}">
-        <div class="tx"><div style="font-weight:700;font-size:16px">${tr(i.name)}${i.frozen ? '*' : ''}${i.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
+        <div class="tx"><div style="font-weight:600;font-size:18px;line-height:1.3">${tr(i.name)}${i.frozen ? '*' : ''}${i.available ? nothing : html`<span class="soldtag">${t('sold_out')}</span>`}</div>
           ${tr(i.description) ? html`<div class="small" style="margin-top:3px">${tr(i.description)}</div>` : nothing}
           ${allergenDots(i)}
           <div style="font-weight:700;font-size:15px;margin-top:6px">${money2(i.price)}</div>
@@ -627,7 +627,7 @@ function bookPage() {
         <img src=${logoFor(x.id, x.id === b.venue ? x.fg : '#000')} alt=${x.name}><span>${(x.booking.services || []).length > 1 ? t('lunch_dinner') : t('dinner_only')}</span></button>`)}</div>
       <div class="label qh">${t('when_q')}</div>
       <div class="days">${days.filter((x, i) => x.ok || i < 14).slice(0, 31).map(x => html`<button type="button" ?disabled=${!x.ok} class=${x.d === b.day ? 'on' : ''}
-        @click=${() => { b.day = x.d; b.time = null; loadSlots(); }}><span class="label" style=${x.i === 0 ? 'font-size:8px' : ''}>${x.i === 0 ? t('today') : fmtDay(x.d, { weekday: 'short' }).replace('.', '')}</span><span class="lovelo">${Number(x.d.slice(8))}</span></button>`)}</div>
+        @click=${() => { b.day = x.d; b.time = null; loadSlots(); }}><span class="label" >${x.i === 0 ? t('today') : fmtDay(x.d, { weekday: 'short' }).replace('.', '')}</span><span class="lovelo">${Number(x.d.slice(8))}</span></button>`)}</div>
       ${(b.slots || []).length > 1 ? html`<div class="seg mt16">${b.slots.map(s => html`<button type="button" class=${s.id === b.service ? 'on' : ''} @click=${() => { b.service = s.id; b.time = null; draw(); }}>${t(s.id === 'lunch' ? 'lunch' : 'dinner')}</button>`)}</div>` : nothing}
       <div class="label qh">${t('time_q')}</div>
       ${b.slots === null || b.slots === undefined ? html`<div class="small">${t('loading')}</div>` : !svc || !svc.slots.length ? html`<div class="small">${t('no_slots')}</div>` :
@@ -744,7 +744,7 @@ function mapPage() {
       <div class="mapzoom"><button aria-label="+" ?disabled=${z === ZOOMS.at(-1)} @click=${() => setZ(1)}>+</button><button aria-label="−" ?disabled=${z === 1} @click=${() => setZ(-1)}>−</button></div></div>
       <div class="small mt8">${t('map_hint')}</div>
       <div class="list mt16">${st.c.venues.map(v => html`<a class="place" href="#/v/${v.id}"><span class="c" style="background:${v.color};color:${v.fg}">${ico('pin', 22)}</span>
-        <div style="flex:1"><div style="font-weight:700;font-size:15px">${v.name}</div><div class="small" style="font-size:12px">${tr(v.place_note)}</div></div>
+        <div style="flex:1"><div style="font-weight:700;font-size:15px">${v.name}</div><div class="small" style="font-size:14px">${tr(v.place_note)}</div></div>
         ${v.walk_minutes ? html`<span style="font-size:13px;font-weight:700">${t('walk', { n: v.walk_minutes })}</span>` : nothing}</a>`)}</div>
       <div class="small mt16">${t('walk_note')}</div></div>`;
 }
