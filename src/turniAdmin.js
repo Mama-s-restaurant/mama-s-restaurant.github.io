@@ -1,7 +1,7 @@
 // Admin > Turni: settimane, settimana tipo, fabbisogno, dipendenti, turni pronti
 import { html, nothing } from 'lit-html';
 import { ico, romeParts, addDays, dowOf, fmtDay } from './lib/util.js';
-import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, hoursOf, cell, personAlerts, coverage, needText, work, mins, monthSummary, monthDays, monthWeeks, holiday, dayType, dayText, special } from './lib/turni.js';
+import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, hoursOf, cell, personAlerts, coverage, needText, work, mins, monthSummary, isOwner, monthDays, monthWeeks, holiday, dayType, dayText, special } from './lib/turni.js';
 
 export const monday = iso => addDays(iso, 1 - dowOf(iso));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -190,7 +190,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
   // ---------------------------------------------------------------- dipendenti
   function peopleView() {
     const row = p => html`<div class="arow ${p.active ? '' : 'hid'}" @click=${() => { s.edit = { t: 'person', row: clone(p) }; draw(); }}><div class="tx"><b>${p.name}</b> ${p.placeholder ? html`<span class="tag pending">da assumere</span>` : nothing}
-      <div class="small">${p.can.map(c => CAN[c]).join(', ')} · ${VENUES[p.venue]?.name}${p.contract_hours ? ` · ${fmtH(p.contract_hours)} h` : ' · ore da indicare'}${p.extra_ok ? ' · fa extra' : ''}${p.active ? '' : ' · non più in servizio'}</div></div>${ico('edit', 16)}</div>`;
+      <div class="small">${p.can.map(c => CAN[c]).join(', ')} · ${VENUES[p.venue]?.name}${p.contract_hours ? ` · ${fmtH(p.contract_hours)} h` : isOwner(p) ? ' · titolare, fuori dal riepilogo' : ' · ore da indicare'}${p.extra_ok ? ' · fa extra' : ''}${p.active ? '' : ' · non più in servizio'}</div></div>${ico('edit', 16)}</div>`;
     return html`<div class="small mt8">Quando assumi qualcuno, o una persona cambia, apri la riga e scrivi il nome nuovo: i turni restano. Se però chi va via ha già lavorato, aggiungi una nuova persona e togli «In servizio» a chi va via, altrimenti nel riepilogo del mese le sue ore passano all'altra.</div>
       <div class="tbar"><button class="sbtn k" @click=${() => { s.edit = { t: 'person', row: { name: '', can: ['sala'], venue: 'rest', contract_hours: 40, extra_ok: false, placeholder: false, active: true, sort: Math.max(0, ...s.people.map(p => p.sort)) + 10 } }; draw(); }}>${ico('plus', 14)} Nuova persona</button></div>
       ${GROUPS.map(([g, l]) => { const ps = s.people.filter(p => groupOf(p.can[0]) === g); return ps.length ? html`<div class="asec"><div class="asec-h"><b>${l}</b></div>${ps.map(row)}</div>` : nothing; })}`;
@@ -312,7 +312,7 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
       const ck = (k, l) => html`<label class="ck"><input type="checkbox" .checked=${!!r[k]} @change=${ev => { r[k] = ev.target.checked; }}>${l}</label>`;
       return form(e, r.id ? r.name : 'Nuova persona', html`${field('Nome', html`<input required .value=${r.name} @input=${ev => { r.name = ev.target.value; }}>`)}
         <div><div class="label" style="margin-bottom:6px">Può coprire</div><div class="flagsform">${Object.entries(CAN).map(([k, l]) => html`<label class="ck"><input type="checkbox" .checked=${r.can.includes(k)} @change=${ev => { r.can = ev.target.checked ? [...r.can, k] : r.can.filter(x => x !== k); }}>${l}</label>`)}</div></div>
-        <div class="two">${field('Locale principale', venueSel(r.venue, v => { r.venue = v; }))}${field('Ore di contratto a settimana', html`<input type="number" min="0" max="60" step="0.5" .value=${r.contract_hours ?? ''} @input=${ev => { r.contract_hours = ev.target.value === '' ? null : Number(ev.target.value); }}>`)}</div>
+        <div class="two">${field('Locale principale', venueSel(r.venue, v => { r.venue = v; }))}${field('Ore di contratto a settimana (0 = titolare)', html`<input type="number" min="0" max="60" step="0.5" .value=${r.contract_hours ?? ''} @input=${ev => { r.contract_hours = ev.target.value === '' ? null : Number(ev.target.value); }}>`)}</div>
         <div class="flagsform">${ck('extra_ok', 'Disponibile a fare extra')}${ck('placeholder', 'Posto ancora da assumere')}${ck('active', 'In servizio')}</div>
         <div class="actions"><button type="button" class="btn btn-line" @click=${close}>Annulla</button><button class="btn btn-k" ?disabled=${s.busy}>Salva</button></div>`,
         () => store.save('people', r)); },

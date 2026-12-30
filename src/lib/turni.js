@@ -107,9 +107,11 @@ export const dayType = d => holiday(d) ? 'fest' : new Date(d + 'T12:00:00Z').get
 // weeks: { '2027-03-01': [turni], … } solo settimane compilate.
 // Le ore si contano da lunedì a domenica fino a quelle di contratto: quelle dopo sono extra e restano a parte.
 // Così ogni giorno ha le sue ore anche nelle settimane a cavallo di due mesi.
+// 0 ore di contratto = titolare che dà una mano: copre i turni ma non è in busta paga
+export const isOwner = p => p.contract_hours !== null && Number(p.contract_hours) === 0;
 export function monthSummary(month, people, weeks) {
   const days = monthDays(month), r2 = x => Math.round(x * 100) / 100;
-  return people.map(p => {
+  return people.filter(p => !isOwner(p)).map(p => {
     const r = { id: p.id, name: p.name, contract: p.contract_hours === null ? null : Number(p.contract_hours), hours: 0, extra: 0, dom: 0, fest: 0, worked: 0, rest: 0, ferie: 0, other: 0, codes: {}, day: {}, any: false };
     for (const [w, shifts] of Object.entries(weeks)) {
       const mine = shifts.filter(x => x.person_id === p.id); let left = r.contract === null ? Infinity : r.contract;
