@@ -5,6 +5,7 @@ import { VENUES, DAYS, ALLDAYS, CAN, NEED, GROUPS, groupOf, span, short, fmtH, h
 
 export const monday = iso => addDays(iso, 1 - dowOf(iso));
 const clone = o => JSON.parse(JSON.stringify(o));
+const AREAS = { ...Object.fromEntries(Object.entries(VENUES).map(([k, v]) => [k, v.name])), cucina: 'Cucina e pizzeria' };
 const VIEWS = [['settimana', 'Settimana'], ['tipo', 'Settimana tipo'], ['fabbisogno', 'Fabbisogno'], ['persone', 'Dipendenti'], ['pronti', 'Turni pronti'], ['mese', 'Riepilogo mese']];
 const ABSENT = ['Ferie', 'Malattia', 'Permesso', 'Altro'];
 const byName = (list, id) => list.find(x => x.id === id);
@@ -195,10 +196,14 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
       <div class="tbar"><button class="sbtn k" @click=${() => { s.edit = { t: 'person', row: { name: '', can: ['sala'], venue: 'rest', contract_hours: 40, extra_ok: false, placeholder: false, active: true, sort: Math.max(0, ...s.people.map(p => p.sort)) + 10 } }; draw(); }}>${ico('plus', 14)} Nuova persona</button></div>
       ${GROUPS.map(([g, l]) => { const ps = s.people.filter(p => groupOf(p.can[0]) === g); return ps.length ? html`<div class="asec"><div class="asec-h"><b>${l}</b></div>${ps.map(row)}</div>` : nothing; })}`;
   }
+  // turni pronti: prima l'orario con le ore, divisi per locale e in ordine d'ingresso
+  const segsText = x => `${x.segs.map(y => span(...y)).join(' e ')} (${fmtH(x.segs.reduce((a, [f, t]) => a + mins(t) - mins(f), 0) / 60)} h)`;
+  const presetsOf = area => s.presets.filter(p => p.area === area).sort((a, b) => JSON.stringify(a.segs).localeCompare(JSON.stringify(b.segs)));
   function presetsView() {
-    return html`<div class="small mt8">Sono i pulsanti che compaiono quando si tocca una casella.</div>
-      <div class="tbar"><button class="sbtn k" @click=${() => { s.edit = { t: 'preset', row: { label: '', segs: [['08:00', '15:00']], sort: Math.max(0, ...s.presets.map(p => p.sort)) + 10 } }; draw(); }}>${ico('plus', 14)} Nuovo turno pronto</button></div>
-      <div class="asec">${s.presets.map(p => html`<div class="arow" @click=${() => { s.edit = { t: 'preset', row: clone(p) }; draw(); }}><div class="tx"><b>${p.label}</b><div class="small">${p.segs.map(x => span(...x)).join(' e ')}</div></div>${ico('edit', 16)}</div>`)}</div>`;
+    const add = area => () => { s.edit = { t: 'preset', row: { label: '', area, segs: [['08:00', '15:00']], sort: 0 } }; draw(); };
+    return html`<div class="small mt8">Sono i pulsanti che compaiono quando si tocca una casella. Tra parentesi le ore del turno.</div>
+      ${Object.entries(AREAS).map(([k, l]) => html`<div class="asec"><div class="asec-h">${VENUES[k] ? html`<i class="vd" style="background:${VENUES[k].bg}"></i>` : nothing}<b style="flex:1">${l}</b><button class="sbtn" aria-label="Nuovo turno ${l}" @click=${add(k)}>${ico('plus', 14)} Aggiungi</button></div>
+        ${presetsOf(k).map(p => html`<div class="arow" @click=${() => { s.edit = { t: 'preset', row: clone(p) }; draw(); }}><div class="tx"><b>${segsText(p)}</b>${p.label ? html`<div class="small">${p.label}</div>` : nothing}</div>${ico('edit', 16)}</div>`)}</div>`)}`;
   }
 
   // ---------------------------------------------------------------- riepilogo del mese
@@ -267,6 +272,8 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
     const only = (kind, note = '') => { e.rows = [{ kind, venue: null, t_from: null, t_to: null, note }]; draw(); };
     // un turno pronto riempie il locale scelto; le fasce già messe in altri locali restano
     const preset = x => { e.rows = [...segs.filter(r => r.venue !== e.venue), ...x.segs.map(([a, b]) => ({ kind: 'work', venue: e.venue, t_from: a, t_to: b, note: '' }))].sort((a, b) => a.t_from.localeCompare(b.t_from)); draw(); };
+    const area = ['cucina', 'pizzeria'].includes(p.can[0]) ? 'cucina' : e.venue;
+    const picks = k => html`<div class="ppick">${presetsOf(k).map(x => html`<button @click=${() => preset(x)}><b>${segsText(x)}</b>${x.label ? html`<span>${x.label}</span>` : nothing}</button>`)}</div>`;
     const save = async () => {
       if (segs.some(r => !r.t_from || !r.t_to || r.t_to <= r.t_from)) { toast('Controlla gli orari: la fine deve essere dopo l\'inizio'); return; }
       const o = [...segs].sort((a, b) => a.t_from.localeCompare(b.t_from));
@@ -275,7 +282,8 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
     };
     return modal(html`<h2>${p.name} · ${DAYS[e.dow - 1]}${s.view === 'tipo' ? '' : ` ${Number(dateOf(e.dow).slice(8))}`}</h2>
       <div class="label">1. Locale</div><div class="tvp">${Object.entries(VENUES).map(([k, v]) => html`<button class=${e.venue === k ? 'on' : ''} style="background:${v.bg};color:${v.fg}" @click=${() => { e.venue = k; draw(); }}>${v.name}</button>`)}</div>
-      <div class="label mt16">2. Turno</div><div class="ppick">${s.presets.map(x => html`<button @click=${() => preset(x)}><b>${x.label}</b><span>${x.segs.map(y => span(...y)).join(' e ')}</span></button>`)}</div>
+      <div class="label mt16">2. Turno</div>${picks(area)}
+      ${e.more ? Object.keys(AREAS).filter(k => k !== area).map(k => html`<div class="small mt8">${AREAS[k]}</div>${picks(k)}`) : html`<button class="sbtn mt8" @click=${() => { e.more = true; draw(); }}>Altri turni pronti</button>`}
       <div class="opick mt8"><button class=${other?.kind === 'rest' ? 'on' : ''} @click=${() => only('rest')}>Riposo</button><button class=${other?.kind === 'oncall' ? 'on' : ''} @click=${() => only('oncall')}>A chiamata</button>
         <select aria-label="Assente" class=${other?.kind === 'absent' ? 'on' : ''} @change=${ev => { if (ev.target.value) only('absent', ev.target.value); }}><option value="" ?selected=${other?.kind !== 'absent'}>Assente…</option>${ABSENT.map(a => html`<option ?selected=${other?.kind === 'absent' && other.note === a}>${a}</option>`)}</select>
         <button @click=${() => { e.rows = []; draw(); }}>Svuota</button></div>
@@ -304,7 +312,8 @@ export function turniAdmin({ store, draw, toast, staffUrl }) {
         ${field('Nota (facoltativa)', html`<input placeholder="1 barista, 1 cameriera" .value=${e.row.note} @input=${ev => { e.row.note = ev.target.value; }}>`)}${foot(e.row, 'needs', 'questa fascia')}`,
         () => store.save('needs', e.row)); },
     preset: e => { e.check = () => e.row.segs.some(([a, b]) => b <= a) ? 'La fine deve essere dopo l\'inizio' : '';
-      return form(e, 'Turno pronto', html`${field('Nome', html`<input required placeholder="Mattina" .value=${e.row.label} @input=${ev => { e.row.label = ev.target.value; }}>`)}
+      return form(e, 'Turno pronto', html`${field('Dove', html`<select @change=${ev => { e.row.area = ev.target.value; }}>${Object.entries(AREAS).map(([k, l]) => html`<option value=${k} ?selected=${k === e.row.area}>${l}</option>`)}</select>`)}
+        ${field('Nome (facoltativo)', html`<input placeholder="Mattina" .value=${e.row.label} @input=${ev => { e.row.label = ev.target.value; }}>`)}
         ${e.row.segs.map(x => html`<div class="two">${field('Dalle', html`<input type="time" required .value=${x[0]} @input=${ev => { x[0] = ev.target.value; }}>`)}${field('Alle', html`<input type="time" required .value=${x[1]} @input=${ev => { x[1] = ev.target.value; }}>`)}</div>`)}
         <button type="button" class="sbtn" style="justify-self:start" @click=${() => { if (e.row.segs.length > 1) e.row.segs.pop(); else e.row.segs.push(['17:00', '21:00']); draw(); }}>${e.row.segs.length > 1 ? 'Togli la seconda fascia' : 'Aggiungi una seconda fascia (spezzato)'}</button>${foot(e.row, 'presets', 'questo turno pronto')}`,
         () => store.save('presets', e.row)); },

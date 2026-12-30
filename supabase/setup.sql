@@ -837,7 +837,7 @@ where id = 'rest' and services = '[]';
 
 -- Servizi del River: colazioni tutti i giorni, cena invariata (chiusa lunedì e martedì)
 update public.venues v set services = jsonb_build_array(
-  jsonb_build_object('kind', 'breakfast', 'hours', (select jsonb_object_agg(d::text, '[["07:30","11:00"]]'::jsonb) from generate_series(1, 7) d)),
+  jsonb_build_object('kind', 'breakfast', 'hours', (select jsonb_object_agg(d::text, '[["08:00","10:30"]]'::jsonb) from generate_series(1, 7) d)),
   jsonb_build_object('kind', 'dinner',    'hours', (select jsonb_object_agg(d::text, coalesce(v.hours -> d::text, '[]')) from generate_series(1, 7) d)))
 where id = 'river' and services = '[]';
 

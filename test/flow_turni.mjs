@@ -23,7 +23,8 @@ ok(await a.locator('.turni .tp').count() > 50, 'settimana compilata dalla settim
 const who = await a.locator('.turni .nm b').nth(1).textContent().catch(() => '');
 const cell = a.locator('.turni').first().locator('tbody tr:not(.gh)').first().locator('.tc');
 await cell.nth(0).click(); await wait(200); await shot(a, '3-casella', false);
-await a.locator('.ppick button').nth(2).click(); await a.locator('.modal .btn-k').click(); await wait(900);
+ok(/\(\d+(,\d+)? h\)/.test(await a.locator('.ppick button b').first().textContent()), 'turni pronti con le ore tra parentesi');
+await a.locator('.ppick button', { hasText: '11–15' }).first().click(); await a.locator('.modal .btn-k').click(); await wait(900);
 ok(/11–15/.test(await cell.nth(0).textContent()), 'cambio turno con un tocco');
 await a.locator('.sbtn.green').click(); await wait(1000);
 ok(/pubblicata/.test(await a.locator('.tbar .wk').textContent()), 'pubblicata');
