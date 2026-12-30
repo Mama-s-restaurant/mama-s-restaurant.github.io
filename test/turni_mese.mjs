@@ -26,4 +26,6 @@ assert.deepEqual(['2026-04-06', '2027-03-29', '2028-04-17', '2027-10-04', '2027-
 assert.deepEqual(['2027-08-15', '2027-06-19', '2027-03-28', '2027-03-30'].map(dayType), ['fest', 'fest', 'dom', '']);
 const ago = monthSummary('2027-08', P, { '2027-08-09': [w(2, 6, '10:00', '14:30'), w(2, 7, '10:00', '14:30')] })[0];
 assert.deepEqual([ago.hours, ago.dom, ago.fest, dayText(ago, '2027-08-14')], [9, 0, 4.5, '4,5']);
+// chi ha 0 ore di contratto è titolare: non va al commercialista
+assert.equal(monthSummary('2027-08', [{ id: 9, name: 'Titolare', contract_hours: 0 }], { '2027-08-09': [w(9, 6, '08:00', '10:30')] }).length, 0);
 console.log('ok riepilogo mensile');
