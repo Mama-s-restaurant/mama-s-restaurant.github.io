@@ -739,20 +739,23 @@ function eventsPage() {
     ${a.length ? html`<div class="label qh" style="color:var(--mute)">${t('this_week')}</div><div class="list">${a.map(evCard)}</div>` : nothing}
     ${b.length ? html`<div class="label qh" style="color:var(--mute)">${t('later')}</div><div class="list">${b.map(evCard)}</div>` : nothing}</div>`;
 }
+// edificio del locale visto dall'alto: tetto nel colore del locale con il colmo al centro
+function mapHouse(b, color) {
+  if (!b) return '';
+  const [x, y, w, h, rot] = b, i = Math.min(w, h) / 2;
+  const [x1, y1, x2, y2] = w >= h ? [-w / 2 + i, 0, w / 2 - i, 0] : [0, -h / 2 + i, 0, h / 2 - i];
+  const hips = [[-w / 2, -h / 2, x1, y1], [w / 2, h / 2, x2, y2], w >= h ? [-w / 2, h / 2, x1, y1] : [-w / 2, h / 2, x2, y2], w >= h ? [w / 2, -h / 2, x2, y2] : [w / 2, -h / 2, x1, y1], [x1, y1, x2, y2]];
+  return `<g transform="translate(${x} ${y}) rotate(${rot})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="4" fill="${color}" stroke="#000" stroke-width="2"/><path d="${hips.map(l => `M${l[0]} ${l[1]}L${l[2]} ${l[3]}`).join('')}" stroke="#000" stroke-width="1.6" opacity=".45" fill="none"/></g>`;
+}
 function mapArt(big) {
   if (st.c.settings?.map_image) return html`<img src=${st.c.settings.map_image} alt=${t('map')}>`;
   // piantina del campeggio (tools/make_map.py) + i locali con i colori del brand
-  const LBL = { rest: [-1, 60], market: [1, 60], river: [1, 0], pool: [0, -78] };
   let pins = '';
   for (const v of st.c.venues) {
-    const p = MAP_PINS[v.id]; if (!p) continue; const [x, y] = p; const name = v.name.replace("Mama's ", '');
-    const fg = v.fg?.toUpperCase() === '#ECE7D1' ? '#ECE7D1' : '#000';
-    const [side, dy] = LBL[v.id] || [0, -78];
-    const w = name.length * 15 + 34, lx = side < 0 ? x - w + 14 : side > 0 ? x - 14 : x - w / 2;
-    const ly = side && !dy ? y - 22 : y + dy - 44;
-    const tx = side && !dy ? x + 40 : lx;
-    pins += `<a href="#/v/${v.id}"><path d="M${x} ${y + 8} c-17 -20 -27 -30 -27 -44 a27 27 0 0 1 54 0 c0 14 -10 24 -27 44z" fill="${v.color}" stroke="#000" stroke-width="3"/><circle cx="${x}" cy="${y - 36}" r="9" fill="${fg}"/>`
-      + `<rect x="${tx}" y="${ly}" width="${w}" height="40" rx="20" fill="#000"/><text x="${tx + w / 2}" y="${ly + 28}" font-size="23" font-weight="700" fill="#ECE7D1">${name}</text></a>`;
+    const l = MAP_LABELS[v.id]; if (!l) continue; const [x, y] = l, name = v.name.replace("Mama's ", '');
+    const w = Math.round(name.length * 16.2 + 34);
+    pins += `<a href="#/v/${v.id}">${mapHouse(MAP_BUILDINGS[v.id], v.color)}`
+      + `<rect x="${x}" y="${y}" width="${w}" height="44" rx="8" fill="#000"/><text x="${x + w / 2}" y="${y + 32}" font-size="29" font-weight="700" fill="#fff">${name}</text></a>`;
   }
   const svg = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" font-family="DM Sans, sans-serif" text-anchor="middle" role="img" aria-label="${t('map')}">${MAP_BASE}${MAP_SIGNS}${pins}</svg>`;
   return html`${unsafeSVG(svg)}`;
@@ -783,7 +786,7 @@ function minePage() {
     : html`<div class="small">—</div>`}</div>`;
 }
 import { privacyHtml } from './lib/privacy.js';
-import { MAP_BASE, MAP_SIGNS, MAP_PINS, MAP_W, MAP_H } from './lib/mapdata.js';
+import { MAP_BASE, MAP_SIGNS, MAP_BUILDINGS, MAP_LABELS, MAP_W, MAP_H } from './lib/mapdata.js';
 function privacyPage() {
   return html`${topbar(t('privacy'))}<div class="prose">${unsafeHTML(privacyHtml(getLang(), st.c.settings?.privacy || {}))}</div>`;
 }
