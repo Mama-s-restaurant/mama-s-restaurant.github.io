@@ -1,10 +1,9 @@
 import puppeteer from 'puppeteer-core';
-import { MAP_BASE, MAP_SIGNS, MAP_PINS } from '../src/lib/mapdata.js';
+import { MAP_BASE, MAP_SIGNS } from '../src/lib/mapdata.js';
 import fs from 'fs';
 const fonts = fs.readdirSync('/home/user/mamas/public/fonts');
 const ff = fonts.map(f => `@font-face{font-family:'${f.startsWith('metanoia')?'Metanoia':f.startsWith('dm')?'DM Sans':f.startsWith('caveat')?'Caveat':f}';src:url(file:///home/user/mamas/public/fonts/${f})}`).join('');
-let pins=''; for (const [k,[x,y]] of Object.entries(MAP_PINS)) pins+=``;
-const html = `<style>${ff}body{margin:0}</style><svg viewBox="0 0 2000 1394" width="2000" font-family="DM Sans" text-anchor="middle">${MAP_BASE}${MAP_SIGNS}${pins}</svg>`;
+const html = `<style>${ff}body{margin:0}</style><svg viewBox="0 0 2000 1394" width="2000" font-family="DM Sans" text-anchor="middle">${MAP_BASE}${MAP_SIGNS}</svg>`;
 fs.writeFileSync('/tmp/map.html', html);
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const p = await b.newPage(); await p.setViewport({ width: 2000, height: 1394 });

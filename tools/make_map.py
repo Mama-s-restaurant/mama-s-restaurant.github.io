@@ -72,12 +72,12 @@ pts([('12', 346, 1185), ('13', 341, 1151), ('14', 337, 1120), ('15', 331, 1087),
 pts([('63S', 242, 1063), ('62S', 272, 1063), ('65', 240, 1096), ('64', 278, 1093), ('67', 237, 1130), ('66', 277, 1125),
      ('69', 222, 1165), ('70', 259, 1160), ('68', 294, 1155)], rot=-4, w=34, h=31)
 
-FILL = {'s': '#F7F3E4', 'm': '#E9D9BE', 'l': '#F3E7B5'}
+FILL = {'s': '#FFFFFF', 'm': '#ECE7D1', 'l': '#F6F3E7'}
 
 def pitch(lab, x, y, rot, kind, w, h):
     fs = 15 if len(lab) <= 3 else 12.5
     return (f'<g transform="translate({x:.0f} {y:.0f}) rotate({rot})"><rect x="{-w/2:.1f}" y="{-h/2:.1f}" width="{w}" height="{h}" rx="5" '
-            f'fill="{FILL[kind]}" stroke="#8C8670" stroke-width="1.2"/><text y="5.2" font-size="{fs}">{lab}</text></g>')
+            f'fill="{FILL[kind]}" stroke="#B9B5A4" stroke-width="1.2"/><text y="5.2" font-size="{fs}">{lab}</text></g>')
 
 def path(points, close=True):
     d = 'M' + ' L'.join(f'{x} {y}' for x, y in points)
@@ -96,37 +96,36 @@ def smooth(points, close=True):
         p0, p1, p2, p3 = P(i - 1), P(i), P(i + 1), P(i + 2)
         c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
         c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
-        d += f' C{c1[0]:.0f} {c1[1]:.0f} {c2[0]:.0f} {c2[1]:.0f} {p2[0]} {p2[1]}'
+        d += f' C{c1[0]:.1f} {c1[1]:.1f} {c2[0]:.1f} {c2[1]:.1f} {p2[0]} {p2[1]}'
     return d + (' Z' if close else '')
 
 s = []
 # terreno
-s.append(f'<rect width="{W}" height="{H}" fill="#DCE2C3"/>')
+s.append(f'<rect width="{W}" height="{H}" fill="#F6F3E7"/>')
 # acqua: Toce a sinistra + lago in basso
 water = [(0, 0), (40, 0), (55, 200), (45, 330), (85, 600), (100, 800), (60, 1000), (20, 1180), (30, 1290), (200, 1300),
          (400, 1275), (560, 1185), (760, 1085), (930, 1030), (1120, 975), (1320, 935), (1520, 915), (1700, 905), (1880, 895),
          (1860, 990), (1770, 1090), (1690, 1190), (1660, 1300), (1680, H), (0, H)]
-s.append(f'<path d="{smooth(water)}" fill="#BCD3D2"/>')
+s.append(f'<path d="{smooth(water)}" fill="#D3DEDD"/>')
 # spiaggia
 beach = [(30, 1270), (40, 1230), (120, 1265), (330, 1262), (390, 1235), (560, 1135), (760, 1040), (930, 985), (1120, 930),
          (1320, 890), (1520, 868), (1700, 860), (1870, 845), (1890, 880), (1700, 905), (1520, 915), (1320, 935), (1120, 975),
          (930, 1030), (760, 1085), (560, 1185), (400, 1275), (200, 1300)]
-s.append(f'<path d="{smooth(beach)}" fill="#EBDDB4"/>')
+s.append(f'<path d="{smooth(beach)}" fill="#ECE7D1"/>')
 # onde
-for x, y in [(520, 1300), (900, 1190), (1250, 1090), (1450, 1180), (700, 1350), (1100, 1300), (300, 1360)]:
-    s.append(f'<path d="M{x} {y} c14 -9 26 -9 40 0 s26 9 40 0" stroke="#7FA0A0" stroke-width="2.4" fill="none" opacity=".55"/>')
-s.append('<text x="1180" y="1250" text-anchor="start" font-family="Caveat" font-size="64" fill="#4F6E6E" opacity=".8">Lago Maggiore</text>')
-s.append('<text x="40" y="760" text-anchor="start" font-family="Caveat" font-size="40" fill="#4F6E6E" opacity=".8" transform="rotate(-84 40 760)">Toce</text>')
+for x, y in [(520, 1300), (900, 1190), (1250, 1090), (700, 1350), (1100, 1300), (300, 1360)]:
+    s.append(f'<path d="M{x} {y} c14 -9 26 -9 40 0 s26 9 40 0" stroke="#8FA6A4" stroke-width="2.4" fill="none" opacity=".55"/>')
+s.append('<text x="1340" y="1180" font-size="44" font-weight="500" fill="#57534A">Lago Maggiore</text>')
 # alberi (ciuffi morbidi)
 trees = [(120, 250), (190, 230), (380, 300), (470, 270), (560, 350), (640, 300), (700, 430), (620, 440), (380, 420), (400, 520),
          (900, 200), (930, 90), (1200, 60), (1430, 120), (1560, 170), (1700, 120), (1880, 240), (1950, 420), (1940, 600),
          (1950, 780), (1960, 1000), (1880, 1150), (1760, 1300), (1950, 1300), (540, 640), (520, 760), (560, 880), (600, 970),
-         (400, 1080), (440, 1140), (520, 1060), (90, 960), (980, 380), (760, 270),
-         (1060, 150), (1320, 40), (1820, 380), (1730, 1000), (1800, 1060)]
+         (400, 1080), (440, 1140), (520, 1060), (130, 850), (980, 380), (760, 270),
+         (1000, 90), (1320, 40), (1820, 380), (1830, 1210)]
 for x, y in trees:
-    s.append(f'<circle cx="{x}" cy="{y}" r="30" fill="#A9BE86"/><circle cx="{x-8}" cy="{y-8}" r="17" fill="#BCCD98"/>')
+    s.append(f'<circle cx="{x}" cy="{y}" r="28" fill="#E6E0CA"/>')
 # strade
-ROAD = 'stroke="#FBF8EE" stroke-linecap="round" stroke-linejoin="round" fill="none"'
+ROAD = ' stroke-linecap="round" stroke-linejoin="round" fill="none"'
 roads = [
     [(840, 0), (930, 170), (1040, 360), (1100, 445)],
     [(452, 600), (470, 552), (640, 522), (900, 505), (1100, 450), (1290, 395), (1500, 340), (1840, 320)],
@@ -135,38 +134,44 @@ roads = [
     [(250, 900), (265, 1000), (285, 1180)],
     [(640, 525), (650, 620), (700, 1000)],
 ]
-for r in roads:
-    s.append(f'<path d="{smooth(r, close=False)}" {ROAD} stroke-width="26"/>')
+for col, w in (('#DEDACA', 29), ('#FFFFFF', 26)):   # prima i bordi sottili, poi le strade bianche
+    for r in roads:
+        s.append(f'<path d="{smooth(r, close=False)}" stroke="{col}" {ROAD} stroke-width="{w}"/>')
 # area camping (piazzale chiaro)
 camp = [(868, 735), (880, 700), (1040, 600), (1180, 585), (1180, 470), (1300, 400), (1660, 330), (1850, 330), (1885, 820), (1470, 885),
         (1200, 900), (905, 955)]
-s.append(f'<path d="{path(camp)}" fill="#EFEBDB" stroke="#FBF8EE" stroke-width="10" stroke-linejoin="round"/>')
+s.append(f'<path d="{path(camp)}" fill="#FBFAF4" stroke="#DEDACA" stroke-width="1.5" stroke-linejoin="round"/>')
 garden = [(650, 600), (920, 640), (915, 965), (750, 1035), (700, 1030)]
-s.append(f'<path d="{path(garden)}" fill="#EFEBDB" stroke="#FBF8EE" stroke-width="10" stroke-linejoin="round"/>')
+s.append(f'<path d="{path(garden)}" fill="#FBFAF4" stroke="#DEDACA" stroke-width="1.5" stroke-linejoin="round"/>')
 # campi sportivi
-s.append('<g transform="rotate(-14 1170 230)"><rect x="1040" y="160" width="140" height="150" rx="6" fill="#B9CC8C" stroke="#FBF8EE" stroke-width="4"/>'
-         '<rect x="1195" y="160" width="110" height="150" rx="6" fill="#C8D69C" stroke="#FBF8EE" stroke-width="4"/>'
-         '<line x1="1110" y1="160" x2="1110" y2="310" stroke="#FBF8EE" stroke-width="3"/><circle cx="1110" cy="235" r="22" stroke="#FBF8EE" stroke-width="3" fill="none"/></g>')
-s.append('<text x="1075" y="300" text-anchor="start" font-size="17" fill="#5E5A4C" transform="rotate(-14 1075 300)">Football</text>')
-s.append('<text x="1205" y="270" text-anchor="start" font-size="17" fill="#5E5A4C" transform="rotate(-14 1205 270)">Beach volley</text>')
+s.append('<g transform="rotate(-14 1170 230)"><rect x="1040" y="160" width="140" height="150" rx="6" fill="#E6E0CA" stroke="#FFFFFF" stroke-width="4"/>'
+         '<rect x="1195" y="160" width="110" height="150" rx="6" fill="#E6E0CA" stroke="#FFFFFF" stroke-width="4"/>'
+         '<line x1="1110" y1="160" x2="1110" y2="310" stroke="#FFFFFF" stroke-width="3"/><circle cx="1110" cy="235" r="22" stroke="#FFFFFF" stroke-width="3" fill="none"/></g>')
+s.append('<text x="1075" y="300" text-anchor="start" font-size="17" fill="#57534A" transform="rotate(-14 1075 300)">Football</text>')
+s.append('<text x="1205" y="270" text-anchor="start" font-size="17" fill="#57534A" transform="rotate(-14 1205 270)">Beach volley</text>')
 # piscina
-s.append('<path d="M880 590 C850 640 870 700 920 690 C960 682 960 640 1000 630 C1040 620 1030 560 990 550 C950 540 910 545 880 590Z" fill="#9CC5C9" stroke="#FBF8EE" stroke-width="10"/>')
+pool = [(867.4, 588), (873, 574), (888, 567), (910, 569), (933, 567.6), (954, 557), (970, 548), (988, 544.6), (1008, 550), (1020, 562),
+        (1021, 576), (1012, 590), (990, 602), (952, 613), (941, 624), (940, 638), (945, 660), (942, 676), (930, 687), (916, 689.6),
+        (900, 686), (890, 673), (890, 660), (893.6, 642), (893, 626), (888, 615), (875, 604)]   # contorno ricalcato dalla piantina originale
+for col, w in (('#DEDACA', 23), ('#FFFFFF', 20)):
+    s.append(f'<path d="{smooth(pool)}" fill="{col}" stroke="{col}" stroke-width="{w}"/>')
+s.append(f'<path d="{smooth(pool)}" fill="#BFD0CF" stroke="#8FA6A4" stroke-width="1.5"/>')
 # parco giochi
-s.append('<path d="M1160 560 L1290 528 L1300 575 L1172 606Z" fill="#B9CC8C"/>')
+s.append('<path d="M1160 560 L1290 528 L1300 575 L1172 606Z" fill="#E6E0CA"/>')
 
 # icone di servizio (cerchi con simbolo)
 def badge(x, y, sym):
-    return f'<g transform="translate({x} {y})"><circle r="19" fill="#000"/><text y="7" font-size="20" font-weight="700" fill="#ECE7D1">{sym}</text></g>'
+    return f'<g transform="translate({x} {y})"><rect x="-17" y="-17" width="34" height="34" rx="8" fill="#000"/><text y="7" font-size="20" font-weight="700" fill="#fff">{sym}</text></g>'
 for x, y in [(52, 110), (1140, 348), (420, 990), (612, 692)]:
     s.append(badge(x, y, 'P'))
 # WC
 for x, y in [(1035, 650), (1390, 580), (1700, 370), (230, 860)]:
-    s.append(f'<g transform="translate({x} {y})"><rect x="-22" y="-15" width="44" height="30" rx="8" fill="#000"/><text y="6" font-size="15" font-weight="700" fill="#ECE7D1">WC</text></g>')
+    s.append(f'<g transform="translate({x} {y})"><rect x="-22" y="-15" width="44" height="30" rx="8" fill="#000"/><text y="6" font-size="15" font-weight="700" fill="#fff">WC</text></g>')
 # reception
-s.append('<g transform="translate(1105 470)"><rect x="-17" y="-17" width="34" height="34" rx="8" fill="#000"/><text y="7" font-size="20" font-weight="700" fill="#ECE7D1">R</text></g>')
-s.append('<text x="1085" y="433" text-anchor="end" font-size="20" font-weight="700" fill="#000">Reception</text>')
+s.append('<g transform="translate(1105 455)"><rect x="-17" y="-17" width="34" height="34" rx="8" fill="#000"/><text y="7" font-size="20" font-weight="700" fill="#fff">R</text></g>')
+s.append('<text x="1078" y="420" text-anchor="end" font-size="20" font-weight="700" fill="#000">Reception</text>')
 # nord
-s.append('<g transform="translate(1900 110) rotate(35)"><circle r="44" fill="#ECE7D1" stroke="#000" stroke-width="2"/>'
+s.append('<g transform="translate(1900 110) rotate(35)"><circle r="44" fill="#fff" stroke="#000" stroke-width="1.5"/>'
          '<path d="M0 -36 L10 0 L0 -6 L-10 0Z" fill="#000"/><path d="M0 36 L10 0 L0 6 L-10 0Z" fill="none" stroke="#000" stroke-width="2"/>'
          '<text y="-44" font-size="20" font-weight="700" transform="translate(0 -6)">N</text></g>')
 
@@ -177,10 +182,8 @@ s.append('</g>')
 
 # cartelli di zona
 def sign(x, y, label):
-    w = len(label) * 20 + 50
-    return (f'<g transform="translate({x} {y})"><rect x="{-w/2}" y="-30" width="{w}" height="60" rx="14" fill="#000"/>'
-            f'<text y="11" font-family="Metanoia, serif" font-size="32" fill="#ECE7D1" letter-spacing="4">{label}</text></g>')
-signs = [sign(190, 1320, 'RIVER'), sign(830, 1130, 'GARDEN'), sign(1340, 975, 'CAMPING')]
+    return f'<text x="{x}" y="{y}" font-family="Lovelo, DM Sans, sans-serif" font-weight="900" font-size="48" fill="#000">{label}</text>'
+signs = [sign(190, 1352, 'RIVER'), sign(880, 1130, 'GARDEN'), sign(1450, 1000, 'CAMPING')]
 
 base = ''.join(s)
 signs = ''.join(signs)
@@ -189,7 +192,9 @@ out.write_text('// Generato da tools/make_map.py: non modificare a mano.\n'
                f'export const MAP_W = {W}, MAP_H = {H};\n'
                f'export const MAP_BASE = {json.dumps(base, ensure_ascii=False)};\n'
                f'export const MAP_SIGNS = {json.dumps(signs, ensure_ascii=False)};\n'
-               # posizioni dei locali sulla piantina
-               "export const MAP_PINS = { river: [300, 925], pool: [757, 590], rest: [1165, 500], market: [1235, 485] };\n"
-               "export const MAP_RECEPTION = [1105, 470];\n")
+               # edifici dei locali: centro x, y, larghezza, altezza, rotazione (segnati da Giulia l'1/1/2027)
+               "export const MAP_BUILDINGS = { river: [298, 952, 52, 76, -16], pool: [760, 606, 98, 42, -8], rest: [1207, 535, 68, 48, -12], market: [1268, 518, 42, 48, -12] };\n"
+               # etichette dei locali: angolo in alto a sinistra, dove non coprono le piazzole
+               "export const MAP_LABELS = { river: [340, 902], pool: [680, 530], rest: [964, 482], market: [1168, 438] };\n"
+               "export const MAP_RECEPTION = [1105, 455];\n")
 print(len(R), 'piazzole,', len(base) // 1024, 'KB')
