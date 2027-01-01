@@ -61,8 +61,8 @@ function topbar(title, opts = {}) {
 function tabbar() {
   const r = st.route[0] || '';
   const n = sumQty(st.cart);
-  const tabs = [['', 'home', t('home')], ['locali', 'store', t('venues')], ['asporto', 'bag', t('tab_takeaway')], ['eventi', 'star', t('events')], ['mappa', 'map', t('map')]];
-  const on = k => (k === r) || (k === 'locali' && r === 'v') || (k === 'asporto' && (r === 'carrello' || r === 'ordine'));
+  const tabs = [['', 'home', t('home')], ['locali', 'store', t('venues')], ['asporto', 'bag', t('tab_takeaway')], ['prenota', 'cal', t('book')], ['mappa', 'map', t('map')]];
+  const on = k => (k === r) || (k === '' && r === 'eventi') || (k === 'locali' && r === 'v') || (k === 'asporto' && (r === 'carrello' || r === 'ordine'));
   return html`<div class="tabbar"><nav>${tabs.map(([k, i, l]) => html`
     <a class="tab ${on(k) ? 'on' : ''}" href="#/${k}">${ico(i, 24)}${k === 'asporto' && n ? html`<span class="badge">${n}</span>` : nothing}<span>${l}</span></a>`)}</nav></div>`;
 }
@@ -625,9 +625,10 @@ function bookPage() {
       <div class="vpick">${vs.map(x => html`<button type="button" class=${x.id === b.venue ? 'on' : ''} style=${x.id === b.venue ? `background:${x.color};color:${x.fg}` : ''}
         @click=${() => { b.venue = x.id; b.day = null; b.time = null; b.slots = undefined; draw(); }}>
         <img src=${logoFor(x.id, x.id === b.venue ? x.fg : '#000')} alt=${x.name}><span>${(x.booking.services || []).length > 1 ? t('lunch_dinner') : t('dinner_only')}</span></button>`)}</div>
-      <div class="label qh">${t('when_q')}</div>
+      ${b.day ? nothing : html`<div class="bkoff"><b>${t('booking_off')}</b>${v.season_from > romeParts().date ? html`<span>${v.name}: ${t('opens_on', { d: fmtDay(v.season_from, { day: 'numeric', month: 'long' }) })}</span>` : nothing}</div>`}
+      ${!b.day ? nothing : html`<div class="label qh">${t('when_q')}</div>
       <div class="days">${days.filter((x, i) => x.ok || i < 14).slice(0, 31).map(x => html`<button type="button" ?disabled=${!x.ok} class=${x.d === b.day ? 'on' : ''}
-        @click=${() => { b.day = x.d; b.time = null; loadSlots(); }}><span class="label" >${x.i === 0 ? t('today') : fmtDay(x.d, { weekday: 'short' }).replace('.', '')}</span><span class="lovelo">${Number(x.d.slice(8))}</span></button>`)}</div>
+        @click=${() => { b.day = x.d; b.time = null; loadSlots(); }}><span class="label">${x.i === 0 ? t('today') : fmtDay(x.d, { weekday: 'short' }).replace('.', '')}</span><span class="lovelo">${Number(x.d.slice(8))}</span></button>`)}</div>
       ${(b.slots || []).length > 1 ? html`<div class="seg mt16">${b.slots.map(s => html`<button type="button" class=${s.id === b.service ? 'on' : ''} @click=${() => { b.service = s.id; b.time = null; draw(); }}>${t(s.id === 'lunch' ? 'lunch' : 'dinner')}</button>`)}</div>` : nothing}
       <div class="label qh">${t('time_q')}</div>
       ${b.slots === null || b.slots === undefined ? html`<div class="small">${t('loading')}</div>` : !svc || !svc.slots.length ? html`<div class="small">${t('no_slots')}</div>` :
@@ -644,7 +645,7 @@ function bookPage() {
         <label class="check"><input type="checkbox" .checked=${!!f.consent} @change=${inp('consent')}><span>${unsafeHTML(t('consent'))}</span></label>
         ${st.err ? html`<div class="errmsg">${st.err}</div>` : nothing}
         <button class="btn btn-k" type="submit" ?disabled=${st.busy || !b.time}>${st.busy ? t('loading') : b.time ? `${t('confirm')} · ${dayLbl}, ${b.time}, ${b.people === 1 ? t('person1') : t('persons', { n: b.people })}` : t('time_q')}</button>
-      </div>
+      </div>`}
     </form>`;
 }
 async function loadBooking(token, first) {
