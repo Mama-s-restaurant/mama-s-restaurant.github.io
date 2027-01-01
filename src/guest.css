@@ -63,11 +63,21 @@ img{display:block;max-width:100%}
 .tab .badge{position:absolute;top:8px;left:calc(50% + 4px);background:var(--rest);color:#000;border-radius:999px;font-size:12px;min-width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-weight:700}
 
 /* home */
-.hero-dark{background:#151513 url(img/chalk.jpg) center/cover;color:#fff;padding-bottom:32px}
+.hero-dark{background:#1C1E1D url(img/lavagna.jpg) center/cover;color:#fff;padding-bottom:32px}
 .hero-dark .logo{height:24px}
 .welcome{padding:20px 20px 0}
 .welcome .meta{font-family:"DM Sans",sans-serif;text-transform:none;font-size:15px;font-weight:500;color:var(--iv)}
 .welcome .hand{font-family:"Caveat",cursive;font-weight:600;font-size:66px;line-height:1;margin-top:6px}
+.gesso{display:block;height:1em;overflow:visible;fill:currentColor}
+.gesso text{display:none;font-size:1000px}.gesso.senza text{display:block}
+.gesso mask path{fill:none;stroke:#fff;stroke-width:104;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 2;opacity:0}
+.gesso.via mask path{animation:tratto linear forwards}
+.gesso mask rect{fill:#fff;opacity:0}
+.gesso.via mask rect{animation:intera .25s forwards}
+@keyframes tratto{from{stroke-dashoffset:1;opacity:1}to{stroke-dashoffset:0;opacity:1}}
+@keyframes intera{to{opacity:1}}
+.gesso.fermo mask rect{animation:none;opacity:1}
+@media (prefers-reduced-motion:reduce){.gesso.via mask rect{animation:none;opacity:1}}
 .welcome p{font-size:18px;line-height:1.45;max-width:31ch;margin-top:12px}
 .langpick{margin-top:24px;padding:0 20px}
 .langpick .label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

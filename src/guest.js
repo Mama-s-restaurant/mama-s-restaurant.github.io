@@ -1,6 +1,8 @@
-import { html, render, nothing } from 'lit-html';
+import { html, svg, render, nothing } from 'lit-html';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
+import { keyed } from 'lit-html/directives/keyed.js';
+import { TRATTI, PAROLE } from './lib/gesso.js';
 import { t, tr, setLang, getLang, detectLang, LANGS, allergenName, errorText, fmtDate } from './lib/i18n.js';
 import { ico, romeParts, serviceActive, venueStatus, todayHours, hoursGroups, money, money2, fmtDay, fmtTime, addDays, dowOf, logoFor, COL, cap, beep, alarm, inSeason } from './lib/util.js';
 import { makeKey, parseKey, baseOf, extrasOf, canVary, cartLine, orderItem, cleanKey, sumQty } from './lib/variants.js';
@@ -131,6 +133,29 @@ function checkPhone() {
 }
 
 // ------------------------------------------------------------------ HOME
+// Il benvenuto si scrive da solo sulla lavagna: una volta all'apertura e a ogni tocco su una lingua.
+// L'immagine è la parola a gesso; una maschera segue i tratti della mano e la scopre. Parte quando l'immagine è arrivata.
+const scritto = new Set();
+let giro = 0, fine = 0;
+function benvenuto() {
+  const w = t('welcome'), p = PAROLE[w];
+  if (!p) return w;
+  const nuovo = !scritto.has(w);
+  if (nuovo) { scritto.add(w); giro++; fine = Infinity; }
+  const [largo, ...lettere] = p;
+  let ora = 350;
+  const tratti = [];
+  for (const [l, x] of lettere) for (const [d, lung] of TRATTI[l]) {
+    const ms = Math.round(50 + lung * .17);
+    tratti.push(svg`<path d=${d} transform="translate(${x})" pathLength="1" style="animation-delay:${ora}ms;animation-duration:${ms}ms"/>`);
+    ora += ms + 45;
+  }
+  const via = e => { e.target.ownerSVGElement.classList.add('via'); if (fine === Infinity) fine = performance.now() + ora + 300; };
+  return keyed(giro, html`<svg class=${performance.now() < fine ? 'gesso' : 'gesso fermo'} role="img" aria-label=${w} viewBox="0 0 ${largo} 1000" style="width:${largo / 1000}em">
+    <mask id="mano" maskUnits="userSpaceOnUse" x="-100" y="-100" width=${largo + 400} height="1300">${tratti}<rect x="-100" y="-100" width=${largo + 400} height="1300" style="animation-delay:${ora}ms"/></mask>
+    <g mask="url(#mano)"><image href="img/gesso_${getLang()}.webp" x="-40" y="0" width=${largo + 260} height="1000" preserveAspectRatio="none" @load=${via} @error=${e => e.target.ownerSVGElement.classList.add('senza')}/></g>
+    <text y="830">${w}</text></svg>`);
+}
 function home() {
   const vs = st.c.venues;
   const evs = eventsOf().slice(0, 3);
@@ -140,11 +165,11 @@ function home() {
       <div class="topbar"><img class="logo" src="img/logo_mamas_iv.png" alt="MAMA'S">${langBtn()}</div>
       <div class="welcome">
         <div class="meta">Camping Village Conca d'Oro</div>
-        <div class="hand">${t('welcome')}</div>
+        <div class="hand">${benvenuto()}</div>
         <p>${t('intro')}</p>
       </div>
       <div class="langpick"><div class="label">Sprache · Taal · Language · Lingua · Langue</div>
-        <div class="row">${LANGS.map(l => html`<button class=${l === getLang() ? 'on' : ''} @click=${() => { setLang(l); draw(); }}>${l.toUpperCase()}</button>`)}</div></div>
+        <div class="row">${LANGS.map(l => html`<button class=${l === getLang() ? 'on' : ''} @click=${() => { setLang(l); scritto.delete(t('welcome')); draw(); }}>${l.toUpperCase()}</button>`)}</div></div>
     </div>
     ${myList.length ? html`<div class="p20 mt16"><a class="btn btn-line" href="#/miei">${ico('bag')} ${t('mine')}</a></div>` : nothing}
     <div class="sec">
